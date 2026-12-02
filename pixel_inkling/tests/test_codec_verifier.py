@@ -78,3 +78,12 @@ def test_verifier_valid_vs_broken() -> None:
     assert partial_metrics.parseable is True
     assert parsed.grid is not None
     assert 0.0 < partial_metrics.structural_score < valid_metrics.structural_score
+
+    # Out-of-order row index -> strict_valid must fail
+    bad_idx = px1.replace("00:", "05:", 1)
+    _, idx_metrics = verify_px1(bad_idx, expected_width=64, expected_height=64)
+    assert idx_metrics.strict_valid is False
+
+    # Exceeding max_colors -> strict_valid must fail
+    _, color_metrics = verify_px1(px1, expected_width=64, expected_height=64, max_colors=2)
+    assert color_metrics.strict_valid is False

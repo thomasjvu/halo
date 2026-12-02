@@ -100,7 +100,7 @@ def generate_px1(
     seed: int,
     max_new_tokens: int,
     temperature: float,
-) -> str:
+) -> tuple[str, int, bool]:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
@@ -121,7 +121,9 @@ def generate_px1(
         pad_token_id=tokenizer.pad_token_id,
     )
     gen_ids = out_ids[0, inputs["input_ids"].shape[1] :]
-    return tokenizer.decode(gen_ids, skip_special_tokens=True)
+    gen_tokens = int(gen_ids.shape[0])
+    hit_limit = gen_tokens >= max_new_tokens
+    return tokenizer.decode(gen_ids, skip_special_tokens=True), gen_tokens, hit_limit
 
 
 def main() -> None:
@@ -157,7 +159,7 @@ def main() -> None:
             max_colors = int(row.get("max_colors", 24))
             caption = row["caption"]
 
-            gen_text = generate_px1(
+            gen_text, gen_tokens, hit_limit = generate_px1(
                 model=model,
                 tokenizer=tokenizer,
                 caption=caption,
@@ -169,8 +171,9 @@ def main() -> None:
                 temperature=args.temperature,
             )
 
-            parsed, struct_metrics = verify_px1(gen_text, expected_width=w, expected_height=h)
+            parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h, max_colors=max_colors)
             vis_score: float | None = None
+            render_rel: str | None = None
             if parsed.grid is not None:
                 rendered_rgb = render_rgba(parsed.grid, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
                 if siglip is not None:
@@ -178,6 +181,7 @@ def main() -> None:
                 if seed == seeds[0] and idx < 24:
                     out_png = renders_dir / f"seed{seed}_{idx:03d}_{w}x{h}.png"
                     render_rgba(parsed.grid, scale=max(1, 256 // max(w, h))).save(out_png)
+                    render_rel = str(out_png.relative_to(args.output_dir))
                     if len(sample_images) < 12:
                         sample_images.append(render_rgba(parsed.grid, scale=1))
 
@@ -185,6 +189,7 @@ def main() -> None:
                 gen_text,
                 expected_width=w,
                 expected_height=h,
+                max_colors=max_colors,
                 visual_alignment_score=vis_score,
             )
 
@@ -201,6 +206,10 @@ def main() -> None:
                 "siglip_score": vis_score,
                 "composite_reward": final_metrics.composite_reward,
                 "error_count": final_metrics.error_count,
+                "gen_tokens": gen_tokens,
+                "hit_token_limit": hit_limit,
+                "render_path": render_rel,
+                "raw_generation": gen_text,
             }
             per_seed_records.append(rec)
             by_res[f"{w}x{h}"].append(rec)

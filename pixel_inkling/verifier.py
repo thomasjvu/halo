@@ -62,6 +62,7 @@ def verify_px1(
     text: str,
     expected_width: int | None = None,
     expected_height: int | None = None,
+    max_colors: int | None = None,
     visual_alignment_score: float | None = None,
 ) -> tuple[PixelArtParseResult, VerificationMetrics]:
     """Verify a PX1 generation and compute deterministic + optional visual reward."""
@@ -69,6 +70,7 @@ def verify_px1(
         text,
         expected_width=expected_width,
         expected_height=expected_height,
+        max_colors=max_colors,
         lenient_render=True,
     )
 

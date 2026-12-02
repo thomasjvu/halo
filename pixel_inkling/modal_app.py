@@ -85,8 +85,8 @@ def _run(cmd: list[str], cwd: str = "/workspace") -> None:
 )
 def build_dataset(
     n_32: int = 4000,
-    n_64: int = 3000,
-    n_128: int = 1500,
+    n_64: int = 0,
+    n_128: int = 0,
     eval_per_res: int = 50,
     push_to_hub: str = "",
     private: bool = True,

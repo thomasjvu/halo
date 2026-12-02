@@ -146,6 +146,50 @@ def collect_from_hf_dataset(
     return records
 
 
+def collect_from_local_dir(
+    local_dir: Path,
+    target_size: int,
+    limit: int,
+    max_colors: int,
+    max_chars: int,
+    seen_dhashes: set[str],
+    seen_captions: set[str],
+    seed: int = 42,
+) -> list[dict[str, Any]]:
+    """Collect deduplicated PX1 records from a local CC0/open-license PNG sprite directory."""
+    pngs = sorted(local_dir.rglob("*.png"))
+    rng = random.Random(seed)
+    rng.shuffle(pngs)
+
+    records: list[dict[str, Any]] = []
+    for png_path in pngs:
+        if len(records) >= limit:
+            break
+        caption = png_path.stem.replace("_", " ").replace("-", " ").strip()
+        cap_norm = normalize_caption(caption)
+        if not cap_norm or cap_norm in seen_captions:
+            continue
+        try:
+            with Image.open(png_path) as img:
+                rec = process_sprite_record(
+                    image=img,
+                    caption=caption,
+                    target_size=target_size,
+                    max_colors=max_colors,
+                    max_chars=max_chars,
+                    source_name=f"local:{local_dir.name}",
+                )
+        except Exception:
+            continue
+        if rec is None or rec["dhash"] in seen_dhashes:
+            continue
+        seen_dhashes.add(rec["dhash"])
+        seen_captions.add(cap_norm)
+        records.append(rec)
+
+    return records
+
+
 def write_jsonl(records: list[dict[str, Any]], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as f:
@@ -156,9 +200,15 @@ def write_jsonl(records: list[dict[str, Any]], path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build multi-resolution Pixel-Inkling SFT & eval datasets.")
     parser.add_argument("--output_dir", type=Path, required=True)
-    parser.add_argument("--n_32", type=int, default=4000, help="Number of 32x32 examples")
-    parser.add_argument("--n_64", type=int, default=3000, help="Number of 64x64 examples")
-    parser.add_argument("--n_128", type=int, default=1500, help="Number of 128x128 examples")
+    parser.add_argument("--n_32", type=int, default=4000, help="Number of 32x32 examples (MIT azygod/pixelart-172k)")
+    parser.add_argument("--n_64", type=int, default=0, help="Number of 64x64 examples (local CC0 dir or gated HF)")
+    parser.add_argument("--n_128", type=int, default=0, help="Number of 128x128 examples (local CC0 dir or gated HF)")
+    parser.add_argument("--local_dir", type=Path, default=None, help="Optional local CC0 PNG sprite dir for 64x64/128x128")
+    parser.add_argument(
+        "--allow_alucard",
+        action="store_true",
+        help="Explicitly opt into evilsocket/alucard-sprites after verifying attribution/license requirements",
+    )
     parser.add_argument("--eval_per_res", type=int, default=50, help="Held-out eval items per resolution")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--push_to_hub", type=str, default="", help="Optional HF dataset repo ID")
@@ -186,32 +236,62 @@ def main() -> None:
         )
 
     if args.n_64 > 0:
-        print(f"Collecting {args.n_64 + args.eval_per_res} 64x64 sprites from evilsocket/alucard-sprites...")
-        buckets[64] = collect_from_hf_dataset(
-            repo_id="evilsocket/alucard-sprites",
-            split="train",
-            target_size=64,
-            limit=args.n_64 + args.eval_per_res,
-            max_colors=24,
-            max_chars=8000,
-            seen_dhashes=seen_dhashes,
-            seen_captions=seen_captions,
-            seed=args.seed + 1,
-        )
+        if args.local_dir is not None:
+            print(f"Collecting {args.n_64 + args.eval_per_res} 64x64 sprites from {args.local_dir}...")
+            buckets[64] = collect_from_local_dir(
+                local_dir=args.local_dir,
+                target_size=64,
+                limit=args.n_64 + args.eval_per_res,
+                max_colors=24,
+                max_chars=8000,
+                seen_dhashes=seen_dhashes,
+                seen_captions=seen_captions,
+                seed=args.seed + 1,
+            )
+        elif args.allow_alucard:
+            print(f"Collecting {args.n_64 + args.eval_per_res} 64x64 sprites from evilsocket/alucard-sprites...")
+            buckets[64] = collect_from_hf_dataset(
+                repo_id="evilsocket/alucard-sprites",
+                split="train",
+                target_size=64,
+                limit=args.n_64 + args.eval_per_res,
+                max_colors=24,
+                max_chars=8000,
+                seen_dhashes=seen_dhashes,
+                seen_captions=seen_captions,
+                seed=args.seed + 1,
+            )
+        else:
+            raise SystemExit("n_64 > 0 requires --local_dir <cc0_png_dir> or explicit --allow_alucard.")
 
     if args.n_128 > 0:
-        print(f"Collecting {args.n_128 + args.eval_per_res} 128x128 sprites from evilsocket/alucard-sprites...")
-        buckets[128] = collect_from_hf_dataset(
-            repo_id="evilsocket/alucard-sprites",
-            split="train",
-            target_size=128,
-            limit=args.n_128 + args.eval_per_res,
-            max_colors=24,
-            max_chars=16000,
-            seen_dhashes=seen_dhashes,
-            seen_captions=seen_captions,
-            seed=args.seed + 2,
-        )
+        if args.local_dir is not None:
+            print(f"Collecting {args.n_128 + args.eval_per_res} 128x128 sprites from {args.local_dir}...")
+            buckets[128] = collect_from_local_dir(
+                local_dir=args.local_dir,
+                target_size=128,
+                limit=args.n_128 + args.eval_per_res,
+                max_colors=24,
+                max_chars=16000,
+                seen_dhashes=seen_dhashes,
+                seen_captions=seen_captions,
+                seed=args.seed + 2,
+            )
+        elif args.allow_alucard:
+            print(f"Collecting {args.n_128 + args.eval_per_res} 128x128 sprites from evilsocket/alucard-sprites...")
+            buckets[128] = collect_from_hf_dataset(
+                repo_id="evilsocket/alucard-sprites",
+                split="train",
+                target_size=128,
+                limit=args.n_128 + args.eval_per_res,
+                max_colors=24,
+                max_chars=16000,
+                seen_dhashes=seen_dhashes,
+                seen_captions=seen_captions,
+                seed=args.seed + 2,
+            )
+        else:
+            raise SystemExit("n_128 > 0 requires --local_dir <cc0_png_dir> or explicit --allow_alucard.")
 
     train_rows: list[dict[str, Any]] = []
     eval_rows: list[dict[str, Any]] = []

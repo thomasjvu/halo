@@ -201,6 +201,7 @@ def decode_px1(
     text: str,
     expected_width: int | None = None,
     expected_height: int | None = None,
+    max_colors: int | None = None,
     lenient_render: bool = True,
 ) -> PixelArtParseResult:
     """Decode a PX1 block from model output into an RGBA numpy array.
@@ -285,10 +286,17 @@ def decode_px1(
         if not _HEX_RE.match(hex_val):
             errors.append(f"Invalid hex value for {sym!r}: {hex_val!r}")
             continue
+        if sym in palette:
+            errors.append(f"Duplicate palette symbol: {sym!r}")
+            continue
         palette[sym] = _hex_to_rgba(hex_val)
 
     if not palette:
         errors.append("Empty palette")
+    if max_colors is not None:
+        opaque_palette_count = sum(1 for sym in palette if sym != TRANSPARENT_SYMBOL)
+        if opaque_palette_count > max_colors:
+            errors.append(f"Palette has {opaque_palette_count} opaque colors, max allowed is {max_colors}")
 
     # Parse GRID
     decoded_rows: list[list[tuple[int, int, int, int]]] = []
@@ -299,8 +307,12 @@ def decode_px1(
     for ln in lines[grid_idx + 1 :]:
         row_prefix = _ROW_PREFIX_RE.match(ln)
         if row_prefix:
+            declared_row = int(row_prefix.group(1))
+            if declared_row != len(decoded_rows):
+                errors.append(f"Row index mismatch: declared {declared_row}, expected {len(decoded_rows)}")
             row_content = row_prefix.group(2).strip()
         else:
+            errors.append(f"Missing row index prefix on line: {ln!r}")
             row_content = ln
 
         tokens = row_content.split()

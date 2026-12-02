@@ -67,7 +67,7 @@ def main() -> None:
             rewards: list[float] = []
 
             for k in range(args.group_size):
-                gen_text = generate_px1(
+                gen_text, _, _ = generate_px1(
                     model=model,
                     tokenizer=tokenizer,
                     caption=caption,
@@ -78,7 +78,7 @@ def main() -> None:
                     max_new_tokens=args.max_new_tokens,
                     temperature=args.temperature,
                 )
-                parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h)
+                parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h, max_colors=24)
                 vis_score: float | None = None
                 if parsed.grid is not None:
                     img = render_rgba(parsed.grid, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
@@ -87,6 +87,7 @@ def main() -> None:
                     gen_text,
                     expected_width=w,
                     expected_height=h,
+                    max_colors=24,
                     visual_alignment_score=vis_score,
                 )
                 completions.append([{"role": "assistant", "content": gen_text}])

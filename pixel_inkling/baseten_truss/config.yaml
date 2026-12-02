@@ -1,0 +1,28 @@
+model_name: pixel-inkling-2-mini
+python_version: py312
+requirements:
+  - torch>=2.6.0
+  - transformers>=5.24.0
+  - peft>=0.15.0
+  - accelerate>=1.5.0
+  - pillow>=10.0.0
+  - numpy>=1.26.0
+  - huggingface_hub>=0.28.0
+secrets:
+  hf_access_token: null
+environment_variables:
+  PIXEL_INKLING_BASE_MODEL: thinkingmachines/Inkling-2-Mini
+  PIXEL_INKLING_ADAPTER_ID: ""
+resources:
+  accelerator: H200
+  use_gpu: true
+runtime:
+  predict_concurrency: 1
+model_metadata:
+  example_model_input:
+    prompt: "a glowing crystal sword with gold hilt, isometric RPG icon"
+    width: 64
+    height: 64
+    max_colors: 24
+    temperature: 0.6
+    seed: 42

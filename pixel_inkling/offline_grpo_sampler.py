@@ -1,0 +1,115 @@
+"""Sample K candidates per prompt from Stage-1 SFT and score them for Halo Offline GRPO.
+
+Writes Halo Offline GRPO JSONL rows with exact required columns:
+    {"prompt": [...], "completions": [[...], ...], "rewards": [float, ...]}
+
+Usage:
+    python -m pixel_inkling.offline_grpo_sampler \
+        --model thinkingmachines/Inkling-2-Mini \
+        --adapter /mnt/halo/checkpoints/inkling2-mini-pixel-sft \
+        --train_jsonl /mnt/halo/data/pixel_inkling_v1/train_sft.jsonl \
+        --output_jsonl /mnt/halo/data/pixel_inkling_v1/offline_grpo_train.jsonl \
+        --num_prompts 400 --group_size 6
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from pixel_inkling.codec import render_rgba
+from pixel_inkling.eval_pixel_inkling import SigLIPScorer, generate_px1, load_inkling_model
+from pixel_inkling.prompts import build_offline_grpo_prompt
+from pixel_inkling.verifier import verify_px1
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate scored Offline GRPO groups for Pixel-Inkling.")
+    parser.add_argument("--model", type=str, required=True)
+    parser.add_argument("--adapter", type=str, default="")
+    parser.add_argument("--train_jsonl", type=Path, required=True)
+    parser.add_argument("--output_jsonl", type=Path, required=True)
+    parser.add_argument("--num_prompts", type=int, default=400)
+    parser.add_argument("--group_size", type=int, default=6)
+    parser.add_argument("--temperature", type=float, default=0.8)
+    parser.add_argument("--max_new_tokens", type=int, default=4096)
+    parser.add_argument("--seed", type=int, default=100)
+    args = parser.parse_args()
+
+    rows = [json.loads(ln) for ln in args.train_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    rng = random.Random(args.seed)
+    rng.shuffle(rows)
+    selected = rows[: args.num_prompts]
+
+    model, tokenizer = load_inkling_model(args.model, adapter_path=args.adapter or None)
+    siglip = SigLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
+
+    args.output_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    kept = 0
+    dropped_degenerate = 0
+
+    with args.output_jsonl.open("w", encoding="utf-8") as f:
+        for idx, row in enumerate(selected):
+            w, h = int(row["width"]), int(row["height"])
+            # Extract caption from user message or stored caption field.
+            caption = row.get("baseten_caption") or row.get("caption") or ""
+            if not caption:
+                user_msg = row["messages"][1]["content"]
+                caption = user_msg.split("of:", 1)[-1].strip() if "of:" in user_msg else user_msg
+
+            prompt_msgs = build_offline_grpo_prompt(caption, w, h)
+            completions: list[list[dict[str, str]]] = []
+            rewards: list[float] = []
+
+            for k in range(args.group_size):
+                gen_text = generate_px1(
+                    model=model,
+                    tokenizer=tokenizer,
+                    caption=caption,
+                    width=w,
+                    height=h,
+                    max_colors=24,
+                    seed=args.seed + idx * 100 + k,
+                    max_new_tokens=args.max_new_tokens,
+                    temperature=args.temperature,
+                )
+                parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h)
+                vis_score: float | None = None
+                if parsed.grid is not None:
+                    img = render_rgba(parsed.grid, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
+                    vis_score = siglip.score(img, caption)
+                _, metrics = verify_px1(
+                    gen_text,
+                    expected_width=w,
+                    expected_height=h,
+                    visual_alignment_score=vis_score,
+                )
+                completions.append([{"role": "assistant", "content": gen_text}])
+                rewards.append(round(float(metrics.composite_reward), 4))
+
+            # Drop degenerate groups with near-zero reward variance.
+            if max(rewards) - min(rewards) < 0.02:
+                dropped_degenerate += 1
+                continue
+
+            out_row: dict[str, Any] = {
+                "prompt": prompt_msgs,
+                "completions": completions,
+                "rewards": rewards,
+            }
+            f.write(json.dumps(out_row, ensure_ascii=False) + "\n")
+            kept += 1
+
+            if (idx + 1) % 25 == 0:
+                print(f"[{idx + 1}/{len(selected)}] kept={kept}, dropped_degenerate={dropped_degenerate}")
+
+    print(f"Done! Wrote {kept} Offline GRPO groups to {args.output_jsonl} (dropped {dropped_degenerate} degenerate).")
+
+
+if __name__ == "__main__":
+    main()

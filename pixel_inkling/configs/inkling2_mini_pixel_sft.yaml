@@ -1,0 +1,53 @@
+# Stage 1: Pixel-Inkling LoRA SFT on thinkingmachines/Inkling-2-Mini (1x B200 or 1x H200)
+# Multi-resolution (32x32, 64x64, 128x128) PX1 pixel-art generation.
+# Launch inside Halo container:
+#   CUDA_VISIBLE_DEVICES=0 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+#     python scripts/training/sft.py pixel_inkling/configs/inkling2_mini_pixel_sft.yaml
+
+# --- Model ---
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+# --- LoRA ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset ---
+dataset:
+- /mnt/halo/data/pixel_inkling_v1/train_sft.jsonl
+conversation_field: messages
+assistant_message_template: "<|message_model|>"
+test_size: 0.02
+dataset_num_proc: 8
+
+# --- Sequence ---
+packing: true
+max_length: 8192
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Optimizer & LR ---
+learning_rate: 1.5e-04
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 20
+num_train_epochs: 2.0
+seed: 42
+
+# --- Checkpointing & Logging ---
+output_dir: /mnt/halo/checkpoints/inkling2-mini-pixel-sft
+save_strategy: steps
+save_steps: 100
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 100
+logging_steps: 1
+report_to: none

@@ -29,30 +29,38 @@ from pixel_inkling.prompts import SYSTEM_PROMPT, build_text_to_sprite_prompt
 from pixel_inkling.verifier import verify_px1
 
 
-class SigLIPScorer:
-    """Computes cosine similarity between rendered pixel art PNGs and text prompts."""
+class CLIPScorer:
+    """Computes cosine similarity between rendered pixel art PNGs and text prompts using CLIP ViT-L/14-336.
 
-    def __init__(self, model_id: str = "google/siglip-so400m-patch14-384", device: str = "cuda") -> None:
-        from transformers import AutoModel, AutoProcessor  # noqa: PLC0415
+    Uses a pure BPE tokenizer (no sentencepiece dependency) so it runs unmodified in the stock Halo image.
+    """
+
+    def __init__(self, model_id: str = "openai/clip-vit-large-patch14-336", device: str = "cuda") -> None:
+        from transformers import CLIPModel, CLIPProcessor  # noqa: PLC0415
 
         self.device = device
-        self.processor = AutoProcessor.from_pretrained(model_id)
-        self.model = AutoModel.from_pretrained(model_id, torch_dtype=torch.bfloat16).to(device).eval()
+        self.processor = CLIPProcessor.from_pretrained(model_id)
+        self.model = CLIPModel.from_pretrained(model_id, dtype=torch.bfloat16).to(device).eval()
 
     @torch.inference_mode()
     def score(self, image: Image.Image, prompt: str) -> float:
         inputs = self.processor(
             text=[f"pixel art sprite of {prompt}"],
             images=[image],
-            padding="max_length",
+            padding=True,
+            truncation=True,
             return_tensors="pt",
         ).to(self.device)
         outputs = self.model(**inputs)
-        # SigLIP image/text embeddings cosine similarity, mapped smoothly to [0, 1]
         img_emb = outputs.image_embeds / outputs.image_embeds.norm(dim=-1, keepdim=True)
         txt_emb = outputs.text_embeds / outputs.text_embeds.norm(dim=-1, keepdim=True)
         cos = float((img_emb * txt_emb).sum().item())
-        return max(0.0, min(1.0, (cos + 0.1) / 0.45))
+        # CLIP ViT-L/14 cosine similarity typically spans [0.15, 0.38]; map smoothly to [0, 1].
+        return max(0.0, min(1.0, (cos - 0.12) / 0.28))
+
+
+# Backwards-compatible alias for downstream callers.
+SigLIPScorer = CLIPScorer
 
 
 def load_eval_rows(eval_data: str, max_items: int | None = None) -> list[dict[str, Any]]:
@@ -78,14 +86,14 @@ def load_inkling_model(model_id: str, adapter_path: str | None = None):
     try:
         model = AutoModelForImageTextToText.from_pretrained(
             model_id,
-            torch_dtype=torch.bfloat16,
+            dtype=torch.bfloat16,
             device_map="auto",
             trust_remote_code=True,
         )
     except Exception:
         model = AutoModelForCausalLM.from_pretrained(
             model_id,
-            torch_dtype=torch.bfloat16,
+            dtype=torch.bfloat16,
             device_map="auto",
             trust_remote_code=True,
         )
@@ -224,6 +232,13 @@ def main() -> None:
             }
             per_seed_records.append(rec)
             by_res[f"{w}x{h}"].append(rec)
+            if (idx + 1) % 5 == 0 or (idx + 1) == len(rows):
+                print(
+                    f"[seed={seed} {idx + 1}/{len(rows)}] "
+                    f"strict={final_metrics.strict_valid} struct={final_metrics.structural_score:.3f} "
+                    f"clip={vis_score if vis_score is not None else -1:.3f} tok={gen_tokens}",
+                    flush=True,
+                )
 
     def _agg(items: list[dict[str, Any]]) -> dict[str, float]:
         n = max(1, len(items))

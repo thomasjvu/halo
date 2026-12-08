@@ -270,6 +270,7 @@ def evaluate(
     run_name: str = "base",
     seeds: str = "42,43,44",
     max_items: int = 0,
+    batch_size: int = 25,
     max_new_tokens: int = 1536,
 ) -> None:
     _ensure_dirs()
@@ -286,6 +287,8 @@ def evaluate(
         out_dir,
         "--seeds",
         seeds,
+        "--batch_size",
+        str(batch_size),
         "--max_new_tokens",
         str(max_new_tokens),
     ]

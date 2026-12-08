@@ -106,27 +106,33 @@ def load_inkling_model(model_id: str, adapter_path: str | None = None):
 
 
 @torch.inference_mode()
-def generate_px1(
+def generate_px1_batch(
     model: Any,
     tokenizer: Any,
-    caption: str,
-    width: int,
-    height: int,
-    max_colors: int,
+    items: list[tuple[str, int, int, int]],
     seed: int,
     max_new_tokens: int,
     temperature: float,
-) -> tuple[str, int, bool]:
+) -> list[tuple[str, int, bool]]:
+    """Generate a batch of PX1 sprites in parallel with left-padding."""
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": build_text_to_sprite_prompt(caption, width, height, max_colors)},
+    tokenizer.padding_side = "left"
+    prompts = [
+        tokenizer.apply_chat_template(
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_text_to_sprite_prompt(caption, w, h, max_colors)},
+            ],
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        for caption, w, h, max_colors in items
     ]
-    prompt_text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    inputs = tokenizer(prompt_text, return_tensors="pt").to(model.device)
+    inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(model.device)
+    prompt_len = int(inputs["input_ids"].shape[1])
 
     out_ids = model.generate(
         input_ids=inputs["input_ids"],
@@ -139,10 +145,45 @@ def generate_px1(
         top_p=0.95 if temperature > 0.0 else None,
         pad_token_id=tokenizer.pad_token_id,
     )
-    gen_ids = out_ids[0, inputs["input_ids"].shape[1] :]
-    gen_tokens = int(gen_ids.shape[0])
-    hit_limit = gen_tokens >= max_new_tokens
-    return tokenizer.decode(gen_ids, skip_special_tokens=True), gen_tokens, hit_limit
+
+    results: list[tuple[str, int, bool]] = []
+    pad_id = tokenizer.pad_token_id
+    for i in range(len(items)):
+        gen_ids = out_ids[i, prompt_len:]
+        if pad_id is not None:
+            non_pad = int((gen_ids != pad_id).sum().item())
+        else:
+            non_pad = int(gen_ids.shape[0])
+        text = tokenizer.decode(gen_ids, skip_special_tokens=True)
+        # Trim any trailing text after closing tag in case another batch item kept decoding.
+        end_idx = text.find("</pixel_art>")
+        if end_idx != -1:
+            text = text[: end_idx + len("</pixel_art>")]
+        hit_limit = non_pad >= max_new_tokens and end_idx == -1
+        results.append((text, non_pad, hit_limit))
+    return results
+
+
+@torch.inference_mode()
+def generate_px1(
+    model: Any,
+    tokenizer: Any,
+    caption: str,
+    width: int,
+    height: int,
+    max_colors: int,
+    seed: int,
+    max_new_tokens: int,
+    temperature: float,
+) -> tuple[str, int, bool]:
+    return generate_px1_batch(
+        model=model,
+        tokenizer=tokenizer,
+        items=[(caption, width, height, max_colors)],
+        seed=seed,
+        max_new_tokens=max_new_tokens,
+        temperature=temperature,
+    )[0]
 
 
 def main() -> None:
@@ -153,9 +194,10 @@ def main() -> None:
     parser.add_argument("--output_dir", type=Path, required=True)
     parser.add_argument("--seeds", type=str, default="42,43,44")
     parser.add_argument("--max_items", type=int, default=None)
-    parser.add_argument("--max_new_tokens", type=int, default=4096)
+    parser.add_argument("--batch_size", type=int, default=16)
+    parser.add_argument("--max_new_tokens", type=int, default=1536)
     parser.add_argument("--temperature", type=float, default=0.6)
-    parser.add_argument("--skip_siglip", action="store_true", help="Skip SigLIP visual scoring (structural only)")
+    parser.add_argument("--skip_siglip", action="store_true", help="Skip CLIP visual scoring (structural only)")
     args = parser.parse_args()
 
     seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
@@ -164,81 +206,90 @@ def main() -> None:
     renders_dir = args.output_dir / "renders"
     renders_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Loading model {args.model} (adapter={args.adapter or 'none'})...")
+    print(f"Loading model {args.model} (adapter={args.adapter or 'none'})...", flush=True)
     model, tokenizer = load_inkling_model(args.model, adapter_path=args.adapter or None)
-    siglip = None if args.skip_siglip else SigLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
+    siglip = None if args.skip_siglip else CLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
 
     per_seed_records: list[dict[str, Any]] = []
     by_res: dict[str, list[dict[str, Any]]] = defaultdict(list)
     sample_images: list[Image.Image] = []
 
+    bs = max(1, int(args.batch_size))
     for seed in seeds:
-        for idx, row in enumerate(rows):
-            w, h = int(row["width"]), int(row["height"])
-            max_colors = int(row.get("max_colors", 24))
-            caption = row["caption"]
-
-            gen_text, gen_tokens, hit_limit = generate_px1(
+        for batch_start in range(0, len(rows), bs):
+            batch_rows = rows[batch_start : batch_start + bs]
+            batch_items = [
+                (r["caption"], int(r["width"]), int(r["height"]), int(r.get("max_colors", 24)))
+                for r in batch_rows
+            ]
+            batch_outs = generate_px1_batch(
                 model=model,
                 tokenizer=tokenizer,
-                caption=caption,
-                width=w,
-                height=h,
-                max_colors=max_colors,
-                seed=seed,
+                items=batch_items,
+                seed=seed + batch_start,
                 max_new_tokens=args.max_new_tokens,
                 temperature=args.temperature,
             )
 
-            parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h, max_colors=max_colors)
-            vis_score: float | None = None
-            render_rel: str | None = None
-            if parsed.grid is not None:
-                rendered_rgb = render_rgba(parsed.grid, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
-                if siglip is not None:
-                    vis_score = siglip.score(rendered_rgb, caption)
-                if seed == seeds[0] and idx < 24:
-                    out_png = renders_dir / f"seed{seed}_{idx:03d}_{w}x{h}.png"
-                    render_rgba(parsed.grid, scale=max(1, 256 // max(w, h))).save(out_png)
-                    render_rel = str(out_png.relative_to(args.output_dir))
-                    if len(sample_images) < 12:
-                        sample_images.append(render_rgba(parsed.grid, scale=1))
+            for offset, (row, (gen_text, gen_tokens, hit_limit)) in enumerate(zip(batch_rows, batch_outs, strict=True)):
+                idx = batch_start + offset
+                w, h = int(row["width"]), int(row["height"])
+                max_colors = int(row.get("max_colors", 24))
+                caption = row["caption"]
 
-            _, final_metrics = verify_px1(
-                gen_text,
-                expected_width=w,
-                expected_height=h,
-                max_colors=max_colors,
-                visual_alignment_score=vis_score,
-            )
+                parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h, max_colors=max_colors)
+                vis_score: float | None = None
+                render_rel: str | None = None
+                if parsed.grid is not None:
+                    rendered_rgb = render_rgba(
+                        parsed.grid, scale=max(1, 256 // max(w, h)), background=(128, 128, 128)
+                    )
+                    if siglip is not None:
+                        vis_score = siglip.score(rendered_rgb, caption)
+                    if seed == seeds[0] and idx < 24:
+                        out_png = renders_dir / f"seed{seed}_{idx:03d}_{w}x{h}.png"
+                        render_rgba(parsed.grid, scale=max(1, 256 // max(w, h))).save(out_png)
+                        render_rel = str(out_png.relative_to(args.output_dir))
+                        if len(sample_images) < 12:
+                            sample_images.append(render_rgba(parsed.grid, scale=1))
 
-            rec = {
-                "seed": seed,
-                "id": row.get("id", str(idx)),
-                "resolution": f"{w}x{h}",
-                "caption": caption,
-                "strict_valid": final_metrics.strict_valid,
-                "parseable": final_metrics.parseable,
-                "width_accuracy": final_metrics.width_accuracy,
-                "height_accuracy": final_metrics.height_accuracy,
-                "structural_score": final_metrics.structural_score,
-                "siglip_score": vis_score,
-                "composite_reward": final_metrics.composite_reward,
-                "error_count": final_metrics.error_count,
-                "gen_tokens": gen_tokens,
-                "hit_token_limit": hit_limit,
-                "render_path": render_rel,
-                "raw_generation": gen_text,
-            }
-            per_seed_records.append(rec)
-            by_res[f"{w}x{h}"].append(rec)
-            if (idx + 1) % 5 == 0 or (idx + 1) == len(rows):
-                print(
-                    f"[seed={seed} {idx + 1}/{len(rows)}] "
-                    f"strict={final_metrics.strict_valid} struct={final_metrics.structural_score:.3f} "
-                    f"clip={vis_score if vis_score is not None else -1:.3f} tok={gen_tokens}",
-                    flush=True,
+                _, final_metrics = verify_px1(
+                    gen_text,
+                    expected_width=w,
+                    expected_height=h,
+                    max_colors=max_colors,
+                    visual_alignment_score=vis_score,
                 )
+
+                rec = {
+                    "seed": seed,
+                    "id": row.get("id", str(idx)),
+                    "resolution": f"{w}x{h}",
+                    "caption": caption,
+                    "strict_valid": final_metrics.strict_valid,
+                    "parseable": final_metrics.parseable,
+                    "width_accuracy": final_metrics.width_accuracy,
+                    "height_accuracy": final_metrics.height_accuracy,
+                    "structural_score": final_metrics.structural_score,
+                    "siglip_score": vis_score,
+                    "composite_reward": final_metrics.composite_reward,
+                    "error_count": final_metrics.error_count,
+                    "gen_tokens": gen_tokens,
+                    "hit_token_limit": hit_limit,
+                    "render_path": render_rel,
+                    "raw_generation": gen_text,
+                }
+                per_seed_records.append(rec)
+                by_res[f"{w}x{h}"].append(rec)
+
+            done_n = min(batch_start + bs, len(rows))
+            batch_strict = sum(1 for r in per_seed_records[-len(batch_rows) :] if r["strict_valid"])
+            batch_struct = sum(r["structural_score"] for r in per_seed_records[-len(batch_rows) :]) / len(batch_rows)
+            print(
+                f"[seed={seed} {done_n}/{len(rows)}] "
+                f"batch_strict={batch_strict}/{len(batch_rows)} avg_struct={batch_struct:.3f}",
+                flush=True,
+            )
 
     def _agg(items: list[dict[str, Any]]) -> dict[str, float]:
         n = max(1, len(items))

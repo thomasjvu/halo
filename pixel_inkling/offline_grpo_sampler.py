@@ -23,7 +23,7 @@ from typing import Any
 import torch
 
 from pixel_inkling.codec import render_rgba
-from pixel_inkling.eval_pixel_inkling import SigLIPScorer, generate_px1, load_inkling_model
+from pixel_inkling.eval_pixel_inkling import CLIPScorer, generate_px1_batch, load_inkling_model
 from pixel_inkling.prompts import build_offline_grpo_prompt
 from pixel_inkling.verifier import verify_px1
 
@@ -36,8 +36,9 @@ def main() -> None:
     parser.add_argument("--output_jsonl", type=Path, required=True)
     parser.add_argument("--num_prompts", type=int, default=400)
     parser.add_argument("--group_size", type=int, default=6)
+    parser.add_argument("--prompts_per_batch", type=int, default=4)
     parser.add_argument("--temperature", type=float, default=0.8)
-    parser.add_argument("--max_new_tokens", type=int, default=4096)
+    parser.add_argument("--max_new_tokens", type=int, default=1536)
     parser.add_argument("--seed", type=int, default=100)
     args = parser.parse_args()
 
@@ -47,67 +48,76 @@ def main() -> None:
     selected = rows[: args.num_prompts]
 
     model, tokenizer = load_inkling_model(args.model, adapter_path=args.adapter or None)
-    siglip = SigLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
+    scorer = CLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
 
     args.output_jsonl.parent.mkdir(parents=True, exist_ok=True)
     kept = 0
     dropped_degenerate = 0
 
+    ppb = max(1, int(args.prompts_per_batch))
     with args.output_jsonl.open("w", encoding="utf-8") as f:
-        for idx, row in enumerate(selected):
-            w, h = int(row["width"]), int(row["height"])
-            # Extract caption from user message or stored caption field.
-            caption = row.get("baseten_caption") or row.get("caption") or ""
-            if not caption:
-                user_msg = row["messages"][1]["content"]
-                caption = user_msg.split("of:", 1)[-1].strip() if "of:" in user_msg else user_msg
+        for batch_start in range(0, len(selected), ppb):
+            batch_rows = selected[batch_start : batch_start + ppb]
+            batch_meta: list[tuple[str, int, int, list[dict[str, str]]]] = []
+            gen_items: list[tuple[str, int, int, int]] = []
 
-            prompt_msgs = build_offline_grpo_prompt(caption, w, h)
-            completions: list[list[dict[str, str]]] = []
-            rewards: list[float] = []
+            for row in batch_rows:
+                w, h = int(row["width"]), int(row["height"])
+                caption = row.get("baseten_caption") or row.get("caption") or ""
+                if not caption:
+                    user_msg = row["messages"][1]["content"]
+                    caption = user_msg.split("of:", 1)[-1].strip() if "of:" in user_msg else user_msg
+                prompt_msgs = build_offline_grpo_prompt(caption, w, h)
+                batch_meta.append((caption, w, h, prompt_msgs))
+                for _ in range(args.group_size):
+                    gen_items.append((caption, w, h, 24))
 
-            for k in range(args.group_size):
-                gen_text, _, _ = generate_px1(
-                    model=model,
-                    tokenizer=tokenizer,
-                    caption=caption,
-                    width=w,
-                    height=h,
-                    max_colors=24,
-                    seed=args.seed + idx * 100 + k,
-                    max_new_tokens=args.max_new_tokens,
-                    temperature=args.temperature,
-                )
-                parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h, max_colors=24)
-                vis_score: float | None = None
-                if parsed.grid is not None:
-                    img = render_rgba(parsed.grid, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
-                    vis_score = siglip.score(img, caption)
-                _, metrics = verify_px1(
-                    gen_text,
-                    expected_width=w,
-                    expected_height=h,
-                    max_colors=24,
-                    visual_alignment_score=vis_score,
-                )
-                completions.append([{"role": "assistant", "content": gen_text}])
-                rewards.append(round(float(metrics.composite_reward), 4))
+            # Generate all K candidates for `ppb` prompts in a single batched forward pass!
+            batch_outs = generate_px1_batch(
+                model=model,
+                tokenizer=tokenizer,
+                items=gen_items,
+                seed=args.seed + batch_start * 100,
+                max_new_tokens=args.max_new_tokens,
+                temperature=args.temperature,
+            )
 
-            # Drop degenerate groups with near-zero reward variance.
-            if max(rewards) - min(rewards) < 0.02:
-                dropped_degenerate += 1
-                continue
+            for p_idx, (caption, w, h, prompt_msgs) in enumerate(batch_meta):
+                group_outs = batch_outs[p_idx * args.group_size : (p_idx + 1) * args.group_size]
+                completions: list[list[dict[str, str]]] = []
+                rewards: list[float] = []
 
-            out_row: dict[str, Any] = {
-                "prompt": prompt_msgs,
-                "completions": completions,
-                "rewards": rewards,
-            }
-            f.write(json.dumps(out_row, ensure_ascii=False) + "\n")
-            kept += 1
+                for gen_text, _, _ in group_outs:
+                    parsed, _ = verify_px1(gen_text, expected_width=w, expected_height=h, max_colors=24)
+                    vis_score: float | None = None
+                    if parsed.grid is not None:
+                        img = render_rgba(parsed.grid, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
+                        vis_score = scorer.score(img, caption)
+                    _, metrics = verify_px1(
+                        gen_text,
+                        expected_width=w,
+                        expected_height=h,
+                        max_colors=24,
+                        visual_alignment_score=vis_score,
+                    )
+                    completions.append([{"role": "assistant", "content": gen_text}])
+                    rewards.append(round(float(metrics.composite_reward), 4))
 
-            if (idx + 1) % 25 == 0:
-                print(f"[{idx + 1}/{len(selected)}] kept={kept}, dropped_degenerate={dropped_degenerate}")
+                if max(rewards) - min(rewards) < 0.02:
+                    dropped_degenerate += 1
+                    continue
+
+                out_row: dict[str, Any] = {
+                    "prompt": prompt_msgs,
+                    "completions": completions,
+                    "rewards": rewards,
+                }
+                f.write(json.dumps(out_row, ensure_ascii=False) + "\n")
+                kept += 1
+
+            done = min(batch_start + ppb, len(selected))
+            if done % 20 == 0 or done == len(selected):
+                print(f"[{done}/{len(selected)}] kept={kept}, dropped_degenerate={dropped_degenerate}", flush=True)
 
     print(f"Done! Wrote {kept} Offline GRPO groups to {args.output_jsonl} (dropped {dropped_degenerate} degenerate).")
 

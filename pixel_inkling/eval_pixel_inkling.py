@@ -121,7 +121,8 @@ def generate_px1(
     inputs = tokenizer(prompt_text, return_tensors="pt").to(model.device)
 
     out_ids = model.generate(
-        **inputs,
+        input_ids=inputs["input_ids"],
+        attention_mask=inputs["attention_mask"],
         tokenizer=tokenizer,
         stop_strings=["</pixel_art>"],
         max_new_tokens=max_new_tokens,

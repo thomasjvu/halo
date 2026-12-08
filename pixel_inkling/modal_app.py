@@ -158,7 +158,7 @@ def caption_with_baseten(
 def train_sft(
     dataset_path: str = "/mnt/halo/data/pixel_inkling_v1/train_sft.jsonl",
     output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-pixel-sft",
-    num_train_epochs: float = 2.0,
+    num_train_epochs: float = 3.0,
     learning_rate: float = 1.5e-4,
     hub_model_id: str = "",
 ) -> None:
@@ -270,6 +270,7 @@ def evaluate(
     run_name: str = "base",
     seeds: str = "42,43,44",
     max_items: int = 0,
+    max_new_tokens: int = 1536,
 ) -> None:
     _ensure_dirs()
     out_dir = f"/mnt/halo/evals/{run_name}"
@@ -285,6 +286,8 @@ def evaluate(
         out_dir,
         "--seeds",
         seeds,
+        "--max_new_tokens",
+        str(max_new_tokens),
     ]
     if adapter:
         cmd.extend(["--adapter", adapter])

@@ -69,18 +69,26 @@ def load_eval_rows(eval_data: str, max_items: int | None = None) -> list[dict[st
 
 
 def load_inkling_model(model_id: str, adapter_path: str | None = None):
-    from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: PLC0415
+    from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer  # noqa: PLC0415
 
     tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = "<|endoftext|>"
 
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id,
-        torch_dtype=torch.bfloat16,
-        device_map="auto",
-        trust_remote_code=True,
-    )
+    try:
+        model = AutoModelForImageTextToText.from_pretrained(
+            model_id,
+            torch_dtype=torch.bfloat16,
+            device_map="auto",
+            trust_remote_code=True,
+        )
+    except Exception:
+        model = AutoModelForCausalLM.from_pretrained(
+            model_id,
+            torch_dtype=torch.bfloat16,
+            device_map="auto",
+            trust_remote_code=True,
+        )
     if adapter_path:
         from peft import PeftModel  # noqa: PLC0415
 
@@ -114,6 +122,8 @@ def generate_px1(
 
     out_ids = model.generate(
         **inputs,
+        tokenizer=tokenizer,
+        stop_strings=["</pixel_art>"],
         max_new_tokens=max_new_tokens,
         do_sample=temperature > 0.0,
         temperature=temperature if temperature > 0.0 else None,

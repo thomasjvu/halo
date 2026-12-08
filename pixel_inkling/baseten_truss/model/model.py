@@ -13,7 +13,7 @@ from typing import Any
 
 import torch
 from peft import PeftModel
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
 from pixel_inkling.codec import render_rgba
 from pixel_inkling.prompts import SYSTEM_PROMPT, build_text_to_sprite_prompt
@@ -35,13 +35,22 @@ class Model:
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = "<|endoftext|>"
 
-        self.model = AutoModelForCausalLM.from_pretrained(
-            base_model,
-            token=hf_token,
-            torch_dtype=torch.bfloat16,
-            device_map="auto",
-            trust_remote_code=True,
-        )
+        try:
+            self.model = AutoModelForImageTextToText.from_pretrained(
+                base_model,
+                token=hf_token,
+                torch_dtype=torch.bfloat16,
+                device_map="auto",
+                trust_remote_code=True,
+            )
+        except Exception:
+            self.model = AutoModelForCausalLM.from_pretrained(
+                base_model,
+                token=hf_token,
+                torch_dtype=torch.bfloat16,
+                device_map="auto",
+                trust_remote_code=True,
+            )
         if adapter_id:
             self.model = PeftModel.from_pretrained(self.model, adapter_id, token=hf_token)
         self.model.eval()

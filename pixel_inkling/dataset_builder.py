@@ -315,18 +315,19 @@ def main() -> None:
     eval_caps = {r["cap_norm"] for r in eval_rows}
     assert train_caps.isdisjoint(eval_caps), "Found caption overlap between train and eval!"
 
-    sft_train = [{"id": r["id"], "width": r["width"], "height": r["height"], "messages": r["messages"]} for r in train_rows]
-    sft_eval = [
-        {
+    def _to_public_row(r: dict[str, Any]) -> dict[str, Any]:
+        return {
             "id": r["id"],
             "width": r["width"],
             "height": r["height"],
             "max_colors": r["max_colors"],
             "caption": r["caption"],
             "reference_px1": r["px1"],
+            "messages": r["messages"],
         }
-        for r in eval_rows
-    ]
+
+    sft_train = [_to_public_row(r) for r in train_rows]
+    sft_eval = [_to_public_row(r) for r in eval_rows]
 
     write_jsonl(sft_train, args.output_dir / "train_sft.jsonl")
     write_jsonl(sft_eval, args.output_dir / "eval_prompts.jsonl")

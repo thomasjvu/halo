@@ -196,13 +196,13 @@ class PixelInklingService:
         size = 64 if width >= 48 else 32
         gen_text, latency_s = self._run_chat(
             ANIM_SYSTEM_PROMPT,
-            build_anim_user_prompt(prompt, size, size),
+            build_anim_user_prompt(prompt, size, size, True),
             max_new_tokens=2048,
             temperature=temperature,
             seed=seed,
         )
         code = extract_python_code(gen_text)
-        ares = execute_anim_script(code, width=size, height=size)
+        ares = execute_anim_script(code, width=size, height=size, transparent=True)
         scale = 256 // size
         return {
             "ok": ares.ok,
@@ -218,7 +218,7 @@ class PixelInklingService:
             "latency_s": latency_s,
             "metrics": {
                 "craft_score": round(ares.avg_craft, 4),
-                "motion_ratio": round(ares.motion_ratio, 4),
+                "motion_ratio": round(ares.avg_motion, 4),
             },
         }
 
@@ -239,13 +239,15 @@ class PixelInklingService:
         size = 64 if width >= 48 else 32
         gen_text, latency_s = self._run_chat(
             EDIT_SYSTEM_PROMPT,
-            build_edit_user_prompt(base_code, instruction, size, size),
+            build_edit_user_prompt(base_code, instruction, size, size, transparent),
             max_new_tokens=2048,
             temperature=temperature,
             seed=seed,
         )
         code = extract_python_code(gen_text)
-        ok_pair, craft, diff_ratio, pair_err = verify_edit_pair(base_code, code, width=size, height=size)
+        ok_pair, craft, diff_ratio, pair_err = verify_edit_pair(
+            base_code, code, width=size, height=size, transparent=transparent
+        )
         exec_res, _ = verify_canvas_script(code, width=size, height=size, transparent=transparent)
         scale = 256 // size
         return {

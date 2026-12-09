@@ -148,7 +148,12 @@ def main() -> None:
         msgs_list = [
             [
                 {"role": "system", "content": ANIM_SYSTEM_PROMPT},
-                {"role": "user", "content": build_anim_user_prompt(it["prompt"], int(it["width"]), int(it["height"]))},
+                {
+                    "role": "user",
+                    "content": build_anim_user_prompt(
+                        it["prompt"], int(it["width"]), int(it["height"]), bool(it.get("transparent", True))
+                    ),
+                },
             ]
             for it in items
         ]
@@ -165,11 +170,12 @@ def main() -> None:
         ok_n, crafts, motions, clips = 0, [], [], []
         for it, gtxt in zip(items, gens, strict=True):
             w, h = int(it["width"]), int(it["height"])
-            ares = execute_anim_script(extract_python_code(gtxt), width=w, height=h)
+            tr = bool(it.get("transparent", True))
+            ares = execute_anim_script(extract_python_code(gtxt), width=w, height=h, transparent=tr)
             if ares.ok and ares.frames:
                 ok_n += 1
                 crafts.append(ares.avg_craft)
-                motions.append(ares.motion_ratio)
+                motions.append(ares.avg_motion)
                 arr = np.asarray(ares.frames[0], dtype=np.uint8)
                 clips.append(scorer.score(render_rgba(arr, scale=max(1, 256 // w), background=(128, 128, 128)), it["prompt"]))
                 save_gif(ares.frames, gifs_dir / f"{it['id']}.gif", scale=max(2, 192 // w))

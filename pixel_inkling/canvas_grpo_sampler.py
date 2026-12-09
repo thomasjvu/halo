@@ -121,13 +121,13 @@ def _score_deterministic_and_clip(
     prompt = row.get("prompt", "")
 
     if task == "animate":
-        ares = execute_anim_script(gen_text, width=w, height=h)
+        ares = execute_anim_script(gen_text, width=w, height=h, transparent=transparent)
         if not ares.ok or not ares.frames:
             return False, 0.0, None
         arr = np.asarray(ares.frames[0], dtype=np.uint8)
         rgb = render_rgba(arr, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
         clip_val = scorer.score(rgb, prompt)
-        motion_bonus = 1.0 if 0.01 <= ares.motion_ratio <= 0.35 else 0.65
+        motion_bonus = 1.0 if 0.01 <= ares.avg_motion <= 0.35 else 0.65
         reward = 0.25 + 0.25 * ares.avg_craft + 0.15 * motion_bonus + 0.35 * clip_val
         return True, float(reward), clip_val
 
@@ -149,7 +149,7 @@ def _score_deterministic_and_clip(
     if task == "edit":
         prompt_msgs = _extract_prompt_msgs(row)
         base_code = _extract_base_code_from_edit_prompt(prompt_msgs[-1]["content"])
-        ok, craft, diff_ratio, _ = verify_edit_pair(base_code, gen_text, width=w, height=h)
+        ok, craft, diff_ratio, _ = verify_edit_pair(base_code, gen_text, width=w, height=h, transparent=transparent)
         if not ok:
             return False, 0.0, None
         exec_res, _ = verify_canvas_script(gen_text, width=w, height=h, transparent=transparent)

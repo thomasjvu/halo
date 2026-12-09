@@ -725,7 +725,14 @@ def train_vlm_refine_sft(
     num_train_epochs: float = 2.0,
     learning_rate: float = 8.0e-5,
 ) -> None:
+    from transformers import AutoProcessor
+
     _ensure_dirs()
+    mp = Path(model_path)
+    if mp.exists() and not (mp / "preprocessor_config.json").exists():
+        print(f"Saving Inkling-2-Mini AutoProcessor (preprocessor_config.json) into {mp}...", flush=True)
+        AutoProcessor.from_pretrained("thinkingmachines/Inkling-2-Mini", trust_remote_code=True).save_pretrained(mp)
+        volume.commit()
     src_cfg = Path("/workspace/pixel_inkling/configs/inkling2_mini_vlm_refine_sft.yaml").read_text(encoding="utf-8")
     run_cfg = Path("/mnt/halo/tmp/run_vlm_refine_sft.yaml")
     run_cfg.write_text(
@@ -794,7 +801,7 @@ def merge_lora(
 ) -> None:
     import torch
     from peft import PeftModel
-    from transformers import AutoModelForImageTextToText, AutoTokenizer
+    from transformers import AutoModelForImageTextToText, AutoProcessor, AutoTokenizer
 
     _ensure_dirs()
     ap = Path(adapter_path)
@@ -815,6 +822,7 @@ def merge_lora(
     out.mkdir(parents=True, exist_ok=True)
     merged.save_pretrained(out, safe_serialization=True)
     tok.save_pretrained(out)
+    AutoProcessor.from_pretrained("thinkingmachines/Inkling-2-Mini", trust_remote_code=True).save_pretrained(out)
     cfg_path = out / "config.json"
     if cfg_path.exists():
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -966,10 +974,11 @@ def score_eval_whitecircle(
     timeout=4 * 3600,
 )
 def sample_offline_grpo(
-    adapter_path: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft",
+    model_path: str = "thinkingmachines/Inkling-2-Mini",
+    adapter_path: str = "",
     train_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft.jsonl",
     output_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl",
-    num_prompts: int = 200,
+    num_prompts: int = 180,
     group_size: int = 6,
     whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
     whitecircle_weight: float = 0.25,
@@ -980,9 +989,7 @@ def sample_offline_grpo(
         "-m",
         "pixel_inkling.canvas_grpo_sampler",
         "--model",
-        "thinkingmachines/Inkling-2-Mini",
-        "--adapter",
-        adapter_path,
+        model_path,
         "--train_jsonl",
         train_jsonl,
         "--output_jsonl",
@@ -994,6 +1001,8 @@ def sample_offline_grpo(
         "--whitecircle_weight",
         str(whitecircle_weight),
     ]
+    if adapter_path:
+        cmd.extend(["--adapter", adapter_path])
     if whitecircle_config:
         cmd.extend(["--whitecircle_config", whitecircle_config])
     _run(cmd)

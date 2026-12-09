@@ -107,10 +107,12 @@ async def synthesize_all(
         for attempt in range(2):
             async with sem:
                 try:
+                    extra_body = {"reasoning": {"effort": "low"}} if "openrouter.ai" in base_url else None
                     resp = await client.chat.completions.create(
                         model=model,
-                        max_tokens=2048,
+                        max_tokens=4096,
                         temperature=0.7 if attempt == 0 else 0.5,
+                        extra_body=extra_body,
                         messages=[
                             {"role": "system", "content": CANVAS_SYSTEM_PROMPT},
                             {"role": "user", "content": user_prompt},

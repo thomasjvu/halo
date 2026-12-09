@@ -18,7 +18,7 @@ from typing import Any
 from pixel_inkling.anim_and_edit import (
     ANIM_SYSTEM_PROMPT,
     _ANIM_ACTIONS_32,
-    _ANIM_ACTIONS_64,
+    _ANIM_SCENES_64,
     build_anim_user_prompt,
     execute_anim_script,
 )
@@ -63,7 +63,7 @@ async def run_luna_polish(
     # Diverse animated subjects (distinct phrasing variations for Luna polish)
     anim_styles = ["vibrant 16-bit SNES", "cozy Stardew", "detailed GBA fantasy", "crisp retro arcade"]
     a32_pool = [(f"{s} {desc}", tr) for desc, tr in _ANIM_ACTIONS_32 for s in anim_styles]
-    a64_pool = [(f"{s} {desc}", tr) for desc, tr in _ANIM_ACTIONS_64 for s in anim_styles]
+    a64_pool = [(f"{s} {desc}", tr) for desc, tr in _ANIM_SCENES_64 for s in anim_styles]
     rng.shuffle(a32_pool)
     rng.shuffle(a64_pool)
     anim_jobs = [

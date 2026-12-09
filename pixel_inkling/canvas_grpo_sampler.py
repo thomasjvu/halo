@@ -31,7 +31,8 @@ from pixel_inkling.canvas import extract_python_code
 from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt
 from pixel_inkling.canvas_verifier import verify_canvas_script
 from pixel_inkling.codec import render_rgba
-from pixel_inkling.eval_pixel_inkling import CLIPScorer, extract_final_channel, load_inkling_model
+from pixel_inkling.eval_canvas import _extract_final_channel
+from pixel_inkling.eval_pixel_inkling import CLIPScorer, load_inkling_model
 from pixel_inkling.spritesheet_4dir import execute_4dir_sheet, render_4x4_sheet
 
 
@@ -86,7 +87,8 @@ def _generate_messages_batch(
     for i in range(out.shape[0]):
         gen_ids = out[i, prompt_len:]
         raw_text = tokenizer.decode(gen_ids, skip_special_tokens=False)
-        texts.append(extract_final_channel(raw_text))
+        clean_text = tokenizer.decode(gen_ids, skip_special_tokens=True)
+        texts.append(_extract_final_channel(raw_text, clean_text))
     return texts
 
 

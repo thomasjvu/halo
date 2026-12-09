@@ -1,11 +1,15 @@
-"""Modal serverless FastAPI endpoint serving Pixel-Inkling for the Lovable Pixel Art Studio.
+"""Modal serverless FastAPI endpoint serving Pixel-Inkling Studio (PixelCanvas 4-skill engine).
 
 Deploy:
     modal deploy pixel_inkling/modal_serve.py
 
 Endpoints:
-    GET  /health   -> Model metadata & supported resolutions
-    POST /generate -> Generate a 32x32 or 64x64 PX1 sprite/landscape + crisp upscaled PNG data URI
+    GET  /health      -> Model metadata & supported modes
+    POST /generate    -> 32x32 or 64x64 transparent sprite or full-frame 16-bit scene
+    POST /animate     -> 4-frame looping pixel-art GIF + individual PNG frames
+    POST /edit        -> Natural-language edit of an existing PixelCanvas script
+    POST /spritesheet -> 4-direction (down/left/right/up) x 4-frame RPG/anime walk sheet
+    POST /render      -> Instant CPU sandbox re-render when user edits Python code in the browser
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ import time
 from typing import Any
 
 import modal
+from PIL import Image
 
 APP_NAME = "pixel-inkling-studio-api"
 VOLUME_NAME = "pixel-inkling-runs"
@@ -24,6 +29,13 @@ HALO_IMAGE_TAG = "public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
 
 app = modal.App(APP_NAME)
 volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True, version=2)
+
+cpu_web_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install("fastapi[standard]", "pillow", "numpy")
+    .env({"PYTHONPATH": "/workspace"})
+    .add_local_dir("pixel_inkling", remote_path="/workspace/pixel_inkling")
+)
 
 serve_image = (
     modal.Image.from_registry(HALO_IMAGE_TAG)
@@ -34,12 +46,38 @@ serve_image = (
             "PYTHONPATH": "/workspace",
             "HF_HOME": "/mnt/halo/hf",
             "TMPDIR": "/mnt/halo/tmp",
-            "PIXEL_INKLING_BASE_MODEL": "thinkingmachines/Inkling-2-Mini",
-            "PIXEL_INKLING_ADAPTER_PATH": "/mnt/halo/checkpoints/inkling2-mini-pixel-sft-v2/checkpoint-390",
+            "PIXEL_INKLING_BASE_MODEL": "/mnt/halo/checkpoints/inkling2-mini-canvas-sft-merged",
+            "PIXEL_INKLING_ADAPTER_PATH": "/mnt/halo/checkpoints/inkling2-mini-canvas-offline-grpo",
         }
     )
     .add_local_dir("pixel_inkling", remote_path="/workspace/pixel_inkling")
 )
+
+
+def _img_to_data_uri(img: Image.Image, scale: int = 1) -> str:
+    if scale > 1:
+        img = img.resize((img.width * scale, img.height * scale), resample=Image.Resampling.NEAREST)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _frames_to_gif_uri(frames: list[Image.Image], scale: int = 6, duration_ms: int = 180) -> str:
+    upscaled = [
+        f.resize((f.width * scale, f.height * scale), resample=Image.Resampling.NEAREST).convert("RGBA")
+        for f in frames
+    ]
+    buf = io.BytesIO()
+    upscaled[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=upscaled[1:],
+        duration=duration_ms,
+        loop=0,
+        disposal=2,
+    )
+    return "data:image/gif;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 @app.cls(
@@ -53,90 +91,251 @@ serve_image = (
 class PixelInklingService:
     @modal.enter()
     def load_model(self) -> None:
+        from pathlib import Path
         from pixel_inkling.eval_pixel_inkling import load_inkling_model
 
-        self.base_model = os.environ.get("PIXEL_INKLING_BASE_MODEL", "thinkingmachines/Inkling-2-Mini")
-        self.adapter_path = os.environ.get("PIXEL_INKLING_ADAPTER_PATH", "").strip()
+        base_default = os.environ.get("PIXEL_INKLING_BASE_MODEL", "thinkingmachines/Inkling-2-Mini")
+        adapter_default = os.environ.get("PIXEL_INKLING_ADAPTER_PATH", "").strip()
+
+        # Graceful fallback chain if GRPO checkpoint isn't merged yet
+        if base_default.startswith("/") and not Path(base_default).exists():
+            base_default = "thinkingmachines/Inkling-2-Mini"
+        if adapter_default and not Path(adapter_default).exists():
+            fallback = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft"
+            adapter_default = fallback if Path(fallback).exists() else ""
+
+        self.base_model = base_default
+        self.adapter_path = adapter_default
         self.model, self.tokenizer = load_inkling_model(
             self.base_model,
             adapter_path=self.adapter_path or None,
         )
+
+    def _run_chat(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        max_new_tokens: int = 2048,
+        temperature: float = 0.6,
+        seed: int = 42,
+    ) -> tuple[str, float]:
+        from pixel_inkling.canvas_grpo_sampler import _generate_messages_batch
+
+        t0 = time.perf_counter()
+        msgs = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+        gen_text = _generate_messages_batch(
+            model=self.model,
+            tokenizer=self.tokenizer,
+            prompt_msgs_list=[msgs],
+            seed=seed,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            reasoning_effort="low",
+        )[0]
+        return gen_text, round(time.perf_counter() - t0, 2)
 
     @modal.method()
     def generate_sprite(
         self,
         prompt: str,
         width: int = 32,
-        height: int = 32,
         transparent: bool = True,
-        max_colors: int = 24,
         temperature: float = 0.6,
         seed: int = 42,
     ) -> dict[str, Any]:
-        from pixel_inkling.codec import render_rgba
-        from pixel_inkling.eval_pixel_inkling import generate_px1_batch
-        from pixel_inkling.verifier import verify_px1
+        from pixel_inkling.canvas import extract_python_code
+        from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt
+        from pixel_inkling.canvas_verifier import verify_canvas_script
 
-        width = 64 if width >= 48 else 32
-        height = width
-        max_new_tokens = 2560 if width == 64 else 1536
-
-        t0 = time.perf_counter()
-        gen_text, gen_tokens, hit_limit = generate_px1_batch(
-            model=self.model,
-            tokenizer=self.tokenizer,
-            items=[(prompt, width, height, max_colors, transparent)],
-            seed=seed,
-            max_new_tokens=max_new_tokens,
+        size = 64 if width >= 48 else 32
+        gen_text, latency_s = self._run_chat(
+            CANVAS_SYSTEM_PROMPT,
+            build_canvas_user_prompt(prompt, size, size, transparent),
+            max_new_tokens=2048,
             temperature=temperature,
-        )[0]
-        latency_s = round(time.perf_counter() - t0, 2)
-
-        parsed, metrics = verify_px1(gen_text, expected_width=width, expected_height=height, max_colors=max_colors)
-        png_upscaled = None
-        png_native = None
-        if parsed.grid is not None:
-            scale = 256 // width
-            for is_native in (True, False):
-                img = render_rgba(parsed.grid, scale=1 if is_native else scale)
-                buf = io.BytesIO()
-                img.save(buf, format="PNG")
-                uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-                if is_native:
-                    png_native = uri
-                else:
-                    png_upscaled = uri
-
+            seed=seed,
+        )
+        code = extract_python_code(gen_text)
+        exec_res, metrics = verify_canvas_script(code, width=size, height=size, transparent=transparent)
+        scale = 256 // size
         return {
+            "ok": exec_res.ok,
+            "error": exec_res.error,
             "prompt": prompt,
-            "width": width,
-            "height": height,
+            "width": size,
+            "height": size,
             "transparent": transparent,
-            "px1": gen_text,
-            "png_data_uri": png_upscaled,
-            "png_native_data_uri": png_native,
-            "strict_valid": metrics.strict_valid,
-            "gen_tokens": gen_tokens,
-            "hit_token_limit": hit_limit,
+            "code": code,
+            "png_data_uri": _img_to_data_uri(exec_res.image, scale=scale) if exec_res.image else None,
+            "png_native_data_uri": _img_to_data_uri(exec_res.image, scale=1) if exec_res.image else None,
             "latency_s": latency_s,
             "metrics": {
-                "width_accuracy": round(metrics.width_accuracy, 4),
-                "height_accuracy": round(metrics.height_accuracy, 4),
-                "palette_count": metrics.palette_count,
-                "structural_score": round(metrics.structural_score, 4),
-                "error_count": metrics.error_count,
+                "craft_score": round(metrics.craft_score, 4),
+                "used_colors": metrics.used_colors,
+                "foreground_ratio": round(metrics.foreground_ratio, 4),
+                "op_count": metrics.op_count,
+            },
+        }
+
+    @modal.method()
+    def animate_sprite(
+        self,
+        prompt: str,
+        width: int = 32,
+        temperature: float = 0.6,
+        seed: int = 42,
+        duration_ms: int = 180,
+    ) -> dict[str, Any]:
+        from pixel_inkling.anim_and_edit import ANIM_SYSTEM_PROMPT, build_anim_user_prompt, execute_anim_script
+        from pixel_inkling.canvas import extract_python_code
+
+        size = 64 if width >= 48 else 32
+        gen_text, latency_s = self._run_chat(
+            ANIM_SYSTEM_PROMPT,
+            build_anim_user_prompt(prompt, size, size),
+            max_new_tokens=2048,
+            temperature=temperature,
+            seed=seed,
+        )
+        code = extract_python_code(gen_text)
+        ares = execute_anim_script(code, width=size, height=size)
+        scale = 256 // size
+        return {
+            "ok": ares.ok,
+            "error": ares.error,
+            "prompt": prompt,
+            "width": size,
+            "height": size,
+            "code": code,
+            "gif_data_uri": _frames_to_gif_uri(ares.frames, scale=scale, duration_ms=duration_ms)
+            if ares.frames
+            else None,
+            "frames_data_uri": [_img_to_data_uri(f, scale=scale) for f in ares.frames],
+            "latency_s": latency_s,
+            "metrics": {
+                "craft_score": round(ares.avg_craft, 4),
+                "motion_ratio": round(ares.motion_ratio, 4),
+            },
+        }
+
+    @modal.method()
+    def edit_sprite(
+        self,
+        base_code: str,
+        instruction: str,
+        width: int = 32,
+        transparent: bool = True,
+        temperature: float = 0.5,
+        seed: int = 42,
+    ) -> dict[str, Any]:
+        from pixel_inkling.anim_and_edit import EDIT_SYSTEM_PROMPT, build_edit_user_prompt, verify_edit_pair
+        from pixel_inkling.canvas import extract_python_code
+        from pixel_inkling.canvas_verifier import verify_canvas_script
+
+        size = 64 if width >= 48 else 32
+        gen_text, latency_s = self._run_chat(
+            EDIT_SYSTEM_PROMPT,
+            build_edit_user_prompt(base_code, instruction, size, size),
+            max_new_tokens=2048,
+            temperature=temperature,
+            seed=seed,
+        )
+        code = extract_python_code(gen_text)
+        ok_pair, craft, diff_ratio, pair_err = verify_edit_pair(base_code, code, width=size, height=size)
+        exec_res, _ = verify_canvas_script(code, width=size, height=size, transparent=transparent)
+        scale = 256 // size
+        return {
+            "ok": exec_res.ok,
+            "edit_verified": ok_pair,
+            "error": exec_res.error or pair_err,
+            "instruction": instruction,
+            "width": size,
+            "height": size,
+            "code": code,
+            "png_data_uri": _img_to_data_uri(exec_res.image, scale=scale) if exec_res.image else None,
+            "latency_s": latency_s,
+            "metrics": {
+                "craft_score": round(craft, 4),
+                "diff_ratio": round(diff_ratio, 4),
+            },
+        }
+
+    @modal.method()
+    def generate_spritesheet(
+        self,
+        prompt: str,
+        width: int = 32,
+        temperature: float = 0.6,
+        seed: int = 42,
+        duration_ms: int = 160,
+    ) -> dict[str, Any]:
+        from pixel_inkling.canvas import extract_python_code
+        from pixel_inkling.spritesheet_4dir import (
+            DIRECTIONS,
+            SHEET4DIR_SYSTEM_PROMPT,
+            build_4dir_user_prompt,
+            execute_4dir_sheet,
+            render_4x4_sheet,
+        )
+
+        size = 64 if width >= 48 else 32
+        gen_text, latency_s = self._run_chat(
+            SHEET4DIR_SYSTEM_PROMPT,
+            build_4dir_user_prompt(prompt, size, size),
+            max_new_tokens=2560,
+            temperature=temperature,
+            seed=seed,
+        )
+        code = extract_python_code(gen_text)
+        sres = execute_4dir_sheet(code, width=size, height=size)
+        scale = 256 // size
+        sheet_uri = None
+        frames_by_dir_uri: dict[str, list[str]] = {}
+        gifs_by_dir_uri: dict[str, str] = {}
+        if sres.frames_by_dir:
+            sheet_img = render_4x4_sheet(sres.frames_by_dir, scale=max(2, 128 // size))
+            sheet_uri = _img_to_data_uri(sheet_img, scale=1)
+            for d in DIRECTIONS:
+                if d in sres.frames_by_dir and sres.frames_by_dir[d]:
+                    frames_by_dir_uri[d] = [_img_to_data_uri(f, scale=scale) for f in sres.frames_by_dir[d]]
+                    gifs_by_dir_uri[d] = _frames_to_gif_uri(
+                        sres.frames_by_dir[d], scale=scale, duration_ms=duration_ms
+                    )
+        return {
+            "ok": sres.ok,
+            "error": sres.error,
+            "prompt": prompt,
+            "width": size,
+            "height": size,
+            "code": code,
+            "sheet_data_uri": sheet_uri,
+            "frames_by_dir": frames_by_dir_uri,
+            "gifs_by_dir": gifs_by_dir_uri,
+            "latency_s": latency_s,
+            "metrics": {
+                "craft_score": round(sres.avg_craft, 4),
+                "walk_motion": round(sres.walk_motion, 4),
+                "dir_distinctness": round(sres.dir_distinctness, 4),
             },
         }
 
 
-@app.function(image=modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]"))
+@app.function(image=cpu_web_image)
 @modal.asgi_app()
 def fastapi_app():
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
     from pydantic import BaseModel, Field
 
-    web = FastAPI(title="Pixel-Inkling Studio API", version="1.0.0")
+    from pixel_inkling.anim_and_edit import execute_anim_script
+    from pixel_inkling.canvas import execute_canvas_script, extract_python_code
+    from pixel_inkling.spritesheet_4dir import DIRECTIONS, execute_4dir_sheet, render_4x4_sheet
+
+    web = FastAPI(title="Pixel-Inkling Studio API", version="2.0.0")
     web.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -146,13 +345,38 @@ def fastapi_app():
     )
 
     class GenerateRequest(BaseModel):
-        prompt: str = Field(..., min_length=2, max_length=300)
+        prompt: str = Field(..., min_length=2, max_length=400)
         width: int = Field(default=32)
-        height: int = Field(default=32)
         transparent: bool = Field(default=True)
-        max_colors: int = Field(default=24, ge=4, le=32)
         temperature: float = Field(default=0.6, ge=0.0, le=1.2)
         seed: int = Field(default=42)
+
+    class AnimateRequest(BaseModel):
+        prompt: str = Field(..., min_length=2, max_length=400)
+        width: int = Field(default=32)
+        temperature: float = Field(default=0.6, ge=0.0, le=1.2)
+        seed: int = Field(default=42)
+        duration_ms: int = Field(default=180, ge=60, le=800)
+
+    class EditRequest(BaseModel):
+        base_code: str = Field(..., min_length=10, max_length=20000)
+        instruction: str = Field(..., min_length=2, max_length=400)
+        width: int = Field(default=32)
+        transparent: bool = Field(default=True)
+        temperature: float = Field(default=0.5, ge=0.0, le=1.2)
+        seed: int = Field(default=42)
+
+    class SheetRequest(BaseModel):
+        prompt: str = Field(..., min_length=2, max_length=400)
+        width: int = Field(default=32)
+        temperature: float = Field(default=0.6, ge=0.0, le=1.2)
+        seed: int = Field(default=42)
+        duration_ms: int = Field(default=160, ge=60, le=600)
+
+    class RenderRequest(BaseModel):
+        code: str = Field(..., min_length=5, max_length=20000)
+        mode: str = Field(default="static")  # static | animate | sheet4dir
+        width: int = Field(default=32)
 
     svc = PixelInklingService()
 
@@ -160,9 +384,9 @@ def fastapi_app():
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "model": "thinkingmachines/Inkling-2-Mini (Pixel-Inkling)",
+            "model": "thinkingmachines/Inkling-2-Mini (Pixel-Inkling v2 — Halo SFT + Offline GRPO + White Circle)",
             "resolutions": [32, 64],
-            "modes": ["transparent sprite", "full-frame scene"],
+            "modes": ["static", "animate", "edit", "sheet4dir", "live-render"],
         }
 
     @web.post("/generate")
@@ -170,11 +394,74 @@ def fastapi_app():
         return svc.generate_sprite.remote(
             prompt=req.prompt,
             width=req.width,
-            height=req.height,
             transparent=req.transparent,
-            max_colors=req.max_colors,
             temperature=req.temperature,
             seed=req.seed,
         )
+
+    @web.post("/animate")
+    def animate(req: AnimateRequest) -> dict[str, Any]:
+        return svc.animate_sprite.remote(
+            prompt=req.prompt,
+            width=req.width,
+            temperature=req.temperature,
+            seed=req.seed,
+            duration_ms=req.duration_ms,
+        )
+
+    @web.post("/edit")
+    def edit(req: EditRequest) -> dict[str, Any]:
+        return svc.edit_sprite.remote(
+            base_code=req.base_code,
+            instruction=req.instruction,
+            width=req.width,
+            transparent=req.transparent,
+            temperature=req.temperature,
+            seed=req.seed,
+        )
+
+    @web.post("/spritesheet")
+    def spritesheet(req: SheetRequest) -> dict[str, Any]:
+        return svc.generate_spritesheet.remote(
+            prompt=req.prompt,
+            width=req.width,
+            temperature=req.temperature,
+            seed=req.seed,
+            duration_ms=req.duration_ms,
+        )
+
+    @web.post("/render")
+    def live_render(req: RenderRequest) -> dict[str, Any]:
+        size = 64 if req.width >= 48 else 32
+        scale = 256 // size
+        code = extract_python_code(req.code)
+        if req.mode == "animate":
+            ares = execute_anim_script(code, width=size, height=size)
+            return {
+                "ok": ares.ok,
+                "error": ares.error,
+                "gif_data_uri": _frames_to_gif_uri(ares.frames, scale=scale) if ares.frames else None,
+                "frames_data_uri": [_img_to_data_uri(f, scale=scale) for f in ares.frames],
+            }
+        if req.mode == "sheet4dir":
+            sres = execute_4dir_sheet(code, width=size, height=size)
+            sheet_img = render_4x4_sheet(sres.frames_by_dir, scale=max(2, 128 // size)) if sres.frames_by_dir else None
+            return {
+                "ok": sres.ok,
+                "error": sres.error,
+                "sheet_data_uri": _img_to_data_uri(sheet_img, scale=1) if sheet_img else None,
+                "frames_by_dir": {
+                    d: [_img_to_data_uri(f, scale=scale) for f in sres.frames_by_dir[d]]
+                    for d in DIRECTIONS
+                    if d in sres.frames_by_dir
+                },
+            }
+        res = execute_canvas_script(code, width=size, height=size)
+        return {
+            "ok": res.ok,
+            "error": res.error,
+            "png_data_uri": _img_to_data_uri(res.image, scale=scale) if res.image else None,
+            "png_native_data_uri": _img_to_data_uri(res.image, scale=1) if res.image else None,
+        }
 
     return web

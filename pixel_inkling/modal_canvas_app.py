@@ -391,6 +391,43 @@ def eval_canvas(
     gpu="B200",
     volumes={"/mnt/halo": volume},
     secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=2 * 3600,
+)
+def eval_studio_modes(
+    run_name: str = "canvas_base",
+    adapter: str = "",
+    model: str = "thinkingmachines/Inkling-2-Mini",
+    batch_size: int = 20,
+    seed: int = 42,
+) -> None:
+    _ensure_dirs()
+    out_dir = f"/mnt/halo/evals/{run_name}_studio"
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.eval_studio_modes",
+        "--model",
+        model,
+        "--data_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--output_dir",
+        out_dir,
+        "--batch_size",
+        str(batch_size),
+        "--seed",
+        str(seed),
+    ]
+    if adapter:
+        cmd.extend(["--adapter", adapter])
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
     timeout=4 * 3600,
 )
 def train_sft(

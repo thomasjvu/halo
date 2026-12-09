@@ -75,14 +75,14 @@ def _run(cmd: list[str], cwd: str = "/workspace") -> None:
     timeout=3 * 3600,
 )
 def synthesize_dataset(
-    model: str = "google/gemini-3.8-flash",
+    models: str = "google/gemini-3.8-flash,google/gemini-3.7-flash,google/gemini-3.6-flash,openai/gpt-5.6-luna-pro",
     base_url: str = "https://openrouter.ai/api/v1",
     api_key_env: str = "OPENROUTER_API_KEY",
-    n_32: int = 700,
-    n_64_sprites: int = 180,
-    n_64_landscapes: int = 120,
-    concurrency: int = 16,
-    min_craft: float = 0.72,
+    n_32: int = 750,
+    n_64_sprites: int = 275,
+    n_64_landscapes: int = 225,
+    rpm_per_model: float = 16.0,
+    min_craft: float = 0.78,
     push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1",
     private: bool = True,
 ) -> None:
@@ -93,8 +93,8 @@ def synthesize_dataset(
         "pixel_inkling.canvas_synthesizer",
         "--output_dir",
         "/mnt/halo/data/pixel_canvas_v1",
-        "--model",
-        model,
+        "--models",
+        models,
         "--base_url",
         base_url,
         "--api_key_env",
@@ -105,8 +105,8 @@ def synthesize_dataset(
         str(n_64_sprites),
         "--n_64_landscapes",
         str(n_64_landscapes),
-        "--concurrency",
-        str(concurrency),
+        "--rpm_per_model",
+        str(rpm_per_model),
         "--min_craft",
         str(min_craft),
     ]
@@ -114,8 +114,10 @@ def synthesize_dataset(
         cmd.extend(["--push_to_hub", push_to_hub])
         if private:
             cmd.append("--private")
-    _run(cmd)
-    volume.commit()
+    try:
+        _run(cmd)
+    finally:
+        volume.commit()
 
 
 @app.function(

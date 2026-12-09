@@ -1,0 +1,313 @@
+"""Modal orchestration app for the PixelCanvas championship pipeline (32x32 + 64x64).
+
+Pipeline stages:
+  1. synthesize_dataset  -> OpenRouter frontier teacher + live sandbox craft filter
+  2. eval_canvas         -> Reproducible 3-seed Base vs. SFT vs. SFT+RL eval (CLIP + Craft)
+  3. train_sft           -> Stage-1 Halo SFT (LoRA r=64) on Inkling-2-Mini (1x B200)
+  4. merge_lora          -> Merge Stage-1 LoRA -> BF16 for Stage-2 Offline GRPO / Hub export
+  5. sample_offline_grpo -> Batched K=6 rollouts + deterministic Craft + CLIP rewards
+  6. train_offline_grpo  -> Stage-2 Halo Offline GRPO (DAPO) on Inkling-2-Mini (1x B200)
+  7. push_to_hub         -> Upload adapter or merged model cleanly to Hugging Face Hub
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import modal
+
+APP_NAME = "pixel-inkling-canvas"
+VOLUME_NAME = "pixel-inkling-runs"
+HALO_IMAGE_TAG = "public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
+
+app = modal.App(APP_NAME)
+volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True, version=2)
+
+cpu_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install("datasets", "pillow", "numpy", "openai", "huggingface_hub")
+    .env({"PYTHONPATH": "/workspace", "HF_HOME": "/mnt/halo/hf"})
+    .add_local_dir("pixel_inkling", remote_path="/workspace/pixel_inkling")
+)
+
+gpu_image = (
+    modal.Image.from_registry(HALO_IMAGE_TAG)
+    .entrypoint([])
+    .env(
+        {
+            "PYTHONPATH": "/workspace",
+            "HALO_IN_CONTAINER": "1",
+            "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+            "HF_HOME": "/mnt/halo/hf",
+            "HF_DATASETS_CACHE": "/mnt/halo/hf/datasets",
+            "TMPDIR": "/mnt/halo/tmp",
+            "HALO_DATA_ROOT": "/mnt/halo",
+        }
+    )
+    .add_local_dir("pixel_inkling", remote_path="/workspace/pixel_inkling")
+)
+
+
+def _ensure_dirs() -> None:
+    for sub in ("hf", "hf/datasets", "tmp", "data/pixel_canvas_v1", "checkpoints", "evals"):
+        (Path("/mnt/halo") / sub).mkdir(parents=True, exist_ok=True)
+
+
+def _run(cmd: list[str], cwd: str = "/workspace") -> None:
+    print(f"+ {' '.join(cmd)}", flush=True)
+    proc = subprocess.run(cmd, cwd=cwd, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"Command failed ({proc.returncode}): {' '.join(cmd)}")
+
+
+@app.function(
+    image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openrouter-secret"),
+    ],
+    timeout=3 * 3600,
+)
+def synthesize_dataset(
+    model: str = "google/gemini-3.8-flash",
+    base_url: str = "https://openrouter.ai/api/v1",
+    api_key_env: str = "OPENROUTER_API_KEY",
+    n_32: int = 700,
+    n_64_sprites: int = 180,
+    n_64_landscapes: int = 120,
+    concurrency: int = 16,
+    min_craft: float = 0.72,
+    push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1",
+    private: bool = True,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.canvas_synthesizer",
+        "--output_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--model",
+        model,
+        "--base_url",
+        base_url,
+        "--api_key_env",
+        api_key_env,
+        "--n_32",
+        str(n_32),
+        "--n_64_sprites",
+        str(n_64_sprites),
+        "--n_64_landscapes",
+        str(n_64_landscapes),
+        "--concurrency",
+        str(concurrency),
+        "--min_craft",
+        str(min_craft),
+    ]
+    if push_to_hub:
+        cmd.extend(["--push_to_hub", push_to_hub])
+        if private:
+            cmd.append("--private")
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=4 * 3600,
+)
+def eval_canvas(
+    run_name: str = "canvas_base",
+    adapter: str = "",
+    model: str = "thinkingmachines/Inkling-2-Mini",
+    eval_data: str = "/mnt/halo/data/pixel_canvas_v1/eval_prompts.jsonl",
+    seeds: str = "42,43,44",
+    batch_size: int = 20,
+    max_new_tokens: int = 2048,
+    reasoning_effort: str = "low",
+    max_items: int = 0,
+) -> None:
+    from pixel_inkling.canvas_prompts import generate_prompt_bank
+
+    _ensure_dirs()
+    eval_path = Path(eval_data)
+    if not eval_path.exists():
+        # Write the exact deterministic held-out eval bank (seed=42) if synthesis hasn't run yet.
+        _, eval_items = generate_prompt_bank(seed=42)
+        eval_path.parent.mkdir(parents=True, exist_ok=True)
+        with eval_path.open("w", encoding="utf-8") as f:
+            for item in eval_items:
+                f.write(json.dumps(item, ensure_ascii=False) + "\n")
+        volume.commit()
+
+    out_dir = f"/mnt/halo/evals/{run_name}"
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.eval_canvas",
+        "--model",
+        model,
+        "--eval_data",
+        str(eval_path),
+        "--output_dir",
+        out_dir,
+        "--seeds",
+        seeds,
+        "--batch_size",
+        str(batch_size),
+        "--max_new_tokens",
+        str(max_new_tokens),
+        "--reasoning_effort",
+        reasoning_effort,
+    ]
+    if adapter:
+        cmd.extend(["--adapter", adapter])
+    if max_items > 0:
+        cmd.extend(["--max_items", str(max_items)])
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=4 * 3600,
+)
+def train_sft(
+    dataset_path: str = "/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl",
+    output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft",
+    num_train_epochs: float = 3.0,
+    learning_rate: float = 1.5e-4,
+) -> None:
+    _ensure_dirs()
+    src_cfg = Path("/workspace/pixel_inkling/configs/inkling2_mini_canvas_sft.yaml").read_text(encoding="utf-8")
+    run_cfg = Path("/mnt/halo/tmp/run_canvas_sft.yaml")
+    run_cfg.write_text(
+        src_cfg.replace("/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl", dataset_path),
+        encoding="utf-8",
+    )
+    cmd = [
+        "python",
+        "scripts/training/sft.py",
+        str(run_cfg),
+        f"--output_dir={output_dir}",
+        f"--num_train_epochs={num_train_epochs}",
+        f"--learning_rate={learning_rate}",
+        "--report_to=none",
+    ]
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=2 * 3600,
+)
+def merge_lora(
+    adapter_path: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft",
+    output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft-merged",
+    base_model: str = "thinkingmachines/Inkling-2-Mini",
+) -> None:
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForImageTextToText, AutoTokenizer
+
+    _ensure_dirs()
+    tok = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True)
+    model = AutoModelForImageTextToText.from_pretrained(
+        base_model, dtype=torch.bfloat16, device_map="auto", trust_remote_code=True
+    )
+    merged = PeftModel.from_pretrained(model, adapter_path).merge_and_unload()
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    merged.save_pretrained(out, safe_serialization=True)
+    tok.save_pretrained(out)
+    cfg_path = out / "config.json"
+    if cfg_path.exists():
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg.pop("quantization_config", None)
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=4 * 3600,
+)
+def sample_offline_grpo(
+    adapter_path: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft",
+    train_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl",
+    output_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl",
+    num_prompts: int = 200,
+    group_size: int = 6,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.canvas_grpo_sampler",
+        "--model",
+        "thinkingmachines/Inkling-2-Mini",
+        "--adapter",
+        adapter_path,
+        "--train_jsonl",
+        train_jsonl,
+        "--output_jsonl",
+        output_jsonl,
+        "--num_prompts",
+        str(num_prompts),
+        "--group_size",
+        str(group_size),
+    ]
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=4 * 3600,
+)
+def train_offline_grpo(
+    model_path: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft-merged",
+    dataset_path: str = "/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl",
+    output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-offline-grpo",
+    learning_rate: float = 1.0e-5,
+) -> None:
+    _ensure_dirs()
+    src_cfg = Path("/workspace/pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml").read_text(encoding="utf-8")
+    run_cfg = Path("/mnt/halo/tmp/run_canvas_grpo.yaml")
+    run_cfg.write_text(
+        src_cfg.replace("/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl", dataset_path),
+        encoding="utf-8",
+    )
+    cmd = [
+        "python",
+        "scripts/training/grpo/offline.py",
+        str(run_cfg),
+        f"--model_name_or_path={model_path}",
+        f"--output_dir={output_dir}",
+        f"--learning_rate={learning_rate}",
+        "--report_to=none",
+    ]
+    _run(cmd)
+    volume.commit()

@@ -121,6 +121,169 @@ def synthesize_dataset(
 
 
 @app.function(
+    image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
+    timeout=2 * 3600,
+)
+def synthesize_animations(
+    model: str = "gpt-5.4-mini",
+    n_32: int = 300,
+    n_64: int = 180,
+    concurrency: int = 24,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.anim_and_edit",
+        "animate",
+        "--output_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--model",
+        model,
+        "--n_32",
+        str(n_32),
+        "--n_64",
+        str(n_64),
+        "--concurrency",
+        str(concurrency),
+    ]
+    try:
+        _run(cmd)
+    finally:
+        volume.commit()
+
+
+@app.function(
+    image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
+    timeout=2 * 3600,
+)
+def synthesize_edits(
+    model: str = "gpt-5.4-mini",
+    source_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl",
+    n_edits: int = 450,
+    concurrency: int = 24,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.anim_and_edit",
+        "edit",
+        "--output_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--source_jsonl",
+        source_jsonl,
+        "--model",
+        model,
+        "--n_edits",
+        str(n_edits),
+        "--concurrency",
+        str(concurrency),
+    ]
+    try:
+        _run(cmd)
+    finally:
+        volume.commit()
+
+
+@app.function(
+    image=cpu_image,
+    cpu=2,
+    memory=4096,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=1800,
+)
+def merge_unified_dataset(push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1", private: bool = True) -> dict:
+    """Combine static + 4-frame animation + sprite-edit JSONLs into one unified Halo SFT corpus."""
+    import random
+    from datasets import Dataset, DatasetDict
+
+    base = Path("/mnt/halo/data/pixel_canvas_v1")
+    files = [("static", base / "train_sft.jsonl"), ("animate", base / "train_anim.jsonl"), ("edit", base / "train_edit.jsonl")]
+    unified: list[dict] = []
+    counts: dict[str, int] = {}
+    for label, path in files:
+        if not path.exists():
+            counts[label] = 0
+            continue
+        rows = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        counts[label] = len(rows)
+        for r in rows:
+            unified.append(
+                {
+                    "id": r["id"],
+                    "task": r.get("task", label),
+                    "width": int(r["width"]),
+                    "height": int(r["height"]),
+                    "transparent": bool(r.get("transparent", True)),
+                    "category": r.get("category", label),
+                    "prompt": r.get("prompt", ""),
+                    "code": r.get("code", ""),
+                    "craft_score": float(r.get("craft_score", 0.0)),
+                    "teacher_model": r.get("teacher_model", ""),
+                    "messages": r["messages"],
+                }
+            )
+    random.Random(42).shuffle(unified)
+    out_path = base / "train_unified_sft.jsonl"
+    out_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in unified) + "\n", encoding="utf-8")
+    volume.commit()
+    print(f"Unified SFT dataset: {len(unified)} rows -> {counts}", flush=True)
+
+    if push_to_hub and unified:
+        train_ds = Dataset.from_list(unified)
+        eval_rows = []
+        ep = base / "eval_prompts.jsonl"
+        if ep.exists():
+            from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt
+
+            for ln in ep.read_text(encoding="utf-8").splitlines():
+                if ln.strip():
+                    e = json.loads(ln)
+                    w, h, tr = int(e["width"]), int(e["height"]), bool(e.get("transparent", True))
+                    eval_rows.append(
+                        {
+                            "id": e["id"],
+                            "task": "static",
+                            "width": w,
+                            "height": h,
+                            "transparent": tr,
+                            "category": e.get("category", "eval"),
+                            "prompt": e["prompt"],
+                            "code": "",
+                            "craft_score": 0.0,
+                            "teacher_model": "",
+                            "messages": [
+                                {"role": "system", "content": CANVAS_SYSTEM_PROMPT},
+                                {"role": "user", "content": build_canvas_user_prompt(e["prompt"], w, h, tr)},
+                            ],
+                        }
+                    )
+        if eval_rows:
+            eval_ds = Dataset.from_list(eval_rows, features=train_ds.features)
+            DatasetDict({"train": train_ds, "eval": eval_ds}).push_to_hub(push_to_hub, private=private)
+        else:
+            DatasetDict({"train": train_ds}).push_to_hub(push_to_hub, private=private)
+        print(f"Pushed unified dataset to https://huggingface.co/datasets/{push_to_hub}", flush=True)
+    return {"total": len(unified), "counts": counts}
+
+
+@app.function(
     image=gpu_image,
     gpu="B200",
     volumes={"/mnt/halo": volume},

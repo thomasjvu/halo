@@ -220,6 +220,7 @@ def execute_canvas_script(
     width: int = 32,
     height: int = 32,
     max_ops: int = 2000,
+    extra_vars: dict[str, Any] | None = None,
 ) -> CanvasExecResult:
     """Execute a model-generated PixelCanvas drawing script in a restricted namespace."""
     code = extract_python_code(text)
@@ -240,6 +241,8 @@ def execute_canvas_script(
         "H": height,
         "math": math,
     }
+    if extra_vars:
+        env.update(extra_vars)
     try:
         exec(compile(code, "<pixel_canvas>", "exec"), env, env)  # noqa: S102
     except Exception as exc:

@@ -266,7 +266,9 @@ STUDIO-GRADE 4-DIRECTION RPG CHARACTER RIG + PROCEDURAL PIXEL VFX MODE (64x64):
 You are designing a complete 4-direction x 4-frame (16-frame) RPG/anime character walk sprite sheet!
 Pre-defined variables: `direction` in ["down", "left", "right", "up"], `frame` in 0..3, `t` in [0.0, 0.25, 0.5, 0.75], `W=64`, `H=64`.
 
-1. First call `c.compose_rpg_character(...)` to assemble the crisp 16-bit pixel-artist character rig with custom hex color ramps:
+1. FIRST draw subtle background/ground VFX BEHIND the character (e.g. a compact dark oval ground shadow at `c.ellipse(22, 55, 20, 6, "#141020")`, or a subtle pulsing floor rune/glow ring at y=53..60). NEVER draw big opaque circles or dither boxes over the upper body or face!
+
+2. THEN call `c.compose_rpg_character(...)` to composite the crisp 16-bit pixel-artist character ON TOP of the ground shadow/aura with custom hex color ramps:
    - `body`: {CURATED_CATALOG["body"]}
    - `head`: {CURATED_CATALOG["head"]}
    - `skin`, `eye_color`, `hair_color`, `torso_color`, `legs_color`, `feet_color`, `cape_color`, `hat_color`, `accessory_color`: ANY cohesive `#RRGGBB` hex colors!
@@ -279,9 +281,9 @@ Pre-defined variables: `direction` in ["down", "left", "right", "up"], `frame` i
    - `accessory`: {CURATED_CATALOG["accessory"]}
    - `weapon`: {CURATED_CATALOG["weapon"]}
 
-2. THEN write custom procedural PixelCanvas VFX code ON TOP of `c` that animates smoothly with `frame`/`t` and respects `direction` (e.g. subtle ground drop shadow ellipse under feet at y=58, orbiting elemental magic orbs, glowing weapon aura, floating cherry blossoms/embers/sparkles, cyberpunk visor glint, or walk-step dust puffs).
-   - Keep custom VFX clean, tasteful, and semi-sparse so they ENHANCE the pixel-artist character without covering their face!
-   - Do NOT call `c.fill_bg` or `c.auto_outline` (the character rig already has crisp pixel-artist outlines and transparent background)."""
+3. FINALLY add only delicate, tiny 1–2px animated foreground particles (`c.pixel` or tiny 2×2 `c.rect`) strictly in the air AROUND the character (`x < 17` or `x > 46` or `y < 12`), such as drifting sakura petals, orbiting 2px star sparkles, rising fire embers, or tiny walk dust at y=57.
+   - NEVER draw shapes over the character's head, face, or torso (`x in 18..45, y in 12..54`) after calling `c.compose_rpg_character(...)`!
+   - Do NOT call `c.fill_bg` or `c.auto_outline`."""
 
 
 @dataclass(frozen=True)
@@ -339,6 +341,39 @@ def execute_lpc_rig_script(text: str) -> LPCRigVerifyResult:
         return LPCRigVerifyResult(False, frames_by_dir, True, avg_vfx_ops, walk_motion, dir_distinct, "Too few custom VFX ops")
     if walk_motion < 0.005:
         return LPCRigVerifyResult(False, frames_by_dir, True, avg_vfx_ops, walk_motion, dir_distinct, "No walk motion")
+
+    # Reject scripts that paint opaque VFX blobs over the character's face/body!
+    # Check by comparing down[0] with a bare character render (stripping code lines after compose_rpg_character)
+    lines = code.splitlines()
+    call_end = next((i for i, ln in enumerate(lines) if "compose_rpg_character" in ln), -1)
+    if call_end >= 0:
+        # Walk down to closing paren of compose_rpg_character(...)
+        depth = 0
+        started = False
+        for j in range(call_end, len(lines)):
+            depth += lines[j].count("(") - lines[j].count(")")
+            if "(" in lines[j]:
+                started = True
+            if started and depth <= 0:
+                call_end = j
+                break
+        pre_and_char = "\n".join(lines[: call_end + 1])
+        bare_res = execute_canvas_script(pre_and_char, width=64, height=64, extra_vars={"direction": "down", "frame": 0, "t": 0.0})
+        if bare_res.ok and bare_res.image is not None:
+            bare_arr = np.asarray(bare_res.image, dtype=np.uint8)
+            full_arr = arrays_by_dir["down"][0]
+            # Focus specifically on the central character silhouette box (x: 18..46, y: 12..54)
+            roi_bare = bare_arr[12:54, 18:46]
+            roi_full = full_arr[12:54, 18:46]
+            char_mask = roi_bare[:, :, 3] > 0
+            if np.any(char_mask):
+                occluded = float(np.mean(np.any(roi_bare[char_mask] != roi_full[char_mask], axis=-1)))
+                if occluded > 0.04:
+                    return LPCRigVerifyResult(
+                        False, frames_by_dir, True, avg_vfx_ops, walk_motion, dir_distinct,
+                        f"VFX occluded character body/face ({occluded:.2%})",
+                    )
+
     return LPCRigVerifyResult(True, frames_by_dir, True, avg_vfx_ops, walk_motion, dir_distinct, "")
 
 
@@ -395,6 +430,7 @@ async def run_synth_lpc_rig(
     n_eval: int,
     concurrency: int,
     seed: int,
+    fresh: bool = False,
 ) -> None:
     from openai import AsyncOpenAI  # noqa: PLC0415
 
@@ -411,6 +447,8 @@ async def run_synth_lpc_rig(
     eval_path.write_text("\n".join(json.dumps(e) for e in eval_items) + "\n", encoding="utf-8")
 
     train_path = output_dir / "train_lpc_rig.jsonl"
+    if fresh and train_path.exists():
+        train_path.unlink()
     done_ids = {json.loads(ln)["id"] for ln in train_path.read_text().splitlines() if ln.strip()} if train_path.exists() else set()
     sem = asyncio.Semaphore(concurrency)
     lock = asyncio.Lock()
@@ -425,7 +463,7 @@ async def run_synth_lpc_rig(
                 try:
                     resp = await client.chat.completions.create(
                         model=model,
-                        max_completion_tokens=1600,
+                        max_completion_tokens=3000,
                         messages=[
                             {"role": "system", "content": LPC_RIG_SYSTEM_PROMPT},
                             {"role": "user", "content": user_p},
@@ -484,6 +522,7 @@ def main() -> None:
     parser.add_argument("--n_eval", type=int, default=20)
     parser.add_argument("--concurrency", type=int, default=24)
     parser.add_argument("--seed", type=int, default=123)
+    parser.add_argument("--fresh", action="store_true")
     args = parser.parse_args()
 
     asyncio.run(
@@ -494,6 +533,7 @@ def main() -> None:
             n_eval=args.n_eval,
             concurrency=args.concurrency,
             seed=args.seed,
+            fresh=args.fresh,
         )
     )
 

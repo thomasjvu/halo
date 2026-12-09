@@ -251,10 +251,11 @@ def synthesize_4dir(
     timeout=2 * 3600,
 )
 def synthesize_lpc_rig(
-    model: str = "gpt-5.4-mini",
+    model: str = "gpt-6-luna",
     n_train: int = 220,
     n_eval: int = 20,
-    concurrency: int = 24,
+    concurrency: int = 16,
+    fresh: bool = True,
 ) -> None:
     _ensure_dirs()
     cmd = [
@@ -272,6 +273,8 @@ def synthesize_lpc_rig(
         "--concurrency",
         str(concurrency),
     ]
+    if fresh:
+        cmd.append("--fresh")
     try:
         _run(cmd)
     finally:

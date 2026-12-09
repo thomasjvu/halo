@@ -169,6 +169,20 @@ class PixelCanvas:
         self._img = Image.fromarray(arr, mode="RGBA")
         self._draw = ImageDraw.Draw(self._img, "RGBA")
 
+    def compose_rpg_character(self, **kwargs: Any) -> list[str]:
+        """Composite a 64x64 Universal LPC open-license 4-direction character layer onto this canvas."""
+        from pixel_inkling.lpc_rig import compose_lpc_frame  # noqa: PLC0415
+
+        self.op_count += 1
+        direction = kwargs.pop("direction", getattr(self, "_direction", "down"))
+        frame = kwargs.pop("frame", getattr(self, "_frame", 0))
+        tile, used = compose_lpc_frame(direction=str(direction), frame=int(frame), **kwargs)
+        if tile.size != (self.width, self.height):
+            tile = tile.resize((self.width, self.height), resample=Image.Resampling.NEAREST)
+        self._img.alpha_composite(tile)
+        self._draw = ImageDraw.Draw(self._img, "RGBA")
+        return used
+
     def to_image(self) -> Image.Image:
         return self._img.copy()
 
@@ -233,6 +247,11 @@ def execute_canvas_script(
             return CanvasExecResult(ok=False, image=None, op_count=0, error=f"Forbidden token: {forbidden!r}")
 
     canvas = PixelCanvas(width=width, height=height)
+    if extra_vars:
+        if "direction" in extra_vars:
+            canvas._direction = extra_vars["direction"]  # type: ignore[attr-defined]
+        if "frame" in extra_vars:
+            canvas._frame = extra_vars["frame"]  # type: ignore[attr-defined]
     env: dict[str, Any] = {
         "__builtins__": _SAFE_BUILTINS,
         "c": canvas,

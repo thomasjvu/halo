@@ -250,6 +250,45 @@ def synthesize_4dir(
     ],
     timeout=2 * 3600,
 )
+def synthesize_lpc_rig(
+    model: str = "gpt-5.4-mini",
+    n_train: int = 220,
+    n_eval: int = 20,
+    concurrency: int = 24,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.lpc_rig",
+        "--output_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--model",
+        model,
+        "--n_train",
+        str(n_train),
+        "--n_eval",
+        str(n_eval),
+        "--concurrency",
+        str(concurrency),
+    ]
+    try:
+        _run(cmd)
+    finally:
+        volume.commit()
+
+
+@app.function(
+    image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
+    timeout=2 * 3600,
+)
 def synthesize_visual_refine(
     source_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl",
     model: str = "gpt-5.4-mini",

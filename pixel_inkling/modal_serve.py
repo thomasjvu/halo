@@ -12,8 +12,6 @@ Endpoints:
     POST /render      -> Instant CPU sandbox re-render when user edits Python code in the browser
 """
 
-from __future__ import annotations
-
 import base64
 import io
 import os
@@ -434,7 +432,7 @@ class PixelInklingService:
 @app.function(image=cpu_web_image, volumes={"/mnt/halo": volume})
 @modal.asgi_app()
 def fastapi_app():
-    from fastapi import Body, FastAPI
+    from fastapi import FastAPI, Request
     from fastapi.middleware.cors import CORSMiddleware
 
     from pixel_inkling.anim_and_edit import execute_anim_script
@@ -454,7 +452,7 @@ def fastapi_app():
     svc = PixelInklingService()
 
     @web.get("/health")
-    def health() -> dict[str, Any]:
+    def health():
         return {
             "status": "ok",
             "model": "thinkingmachines/Inkling-2-Mini (Pixel-Inkling v2 — Halo SFT + VLM Self-Refine + Offline GRPO + White Circle)",
@@ -463,7 +461,8 @@ def fastapi_app():
         }
 
     @web.post("/generate")
-    def generate(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    async def generate(request: Request):
+        req = await request.json()
         return svc.generate_sprite.remote(
             prompt=str(req.get("prompt", "")),
             width=int(req.get("width", 32)),
@@ -473,7 +472,8 @@ def fastapi_app():
         )
 
     @web.post("/animate")
-    def animate(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    async def animate(request: Request):
+        req = await request.json()
         return svc.animate_sprite.remote(
             prompt=str(req.get("prompt", "")),
             width=int(req.get("width", 32)),
@@ -483,7 +483,8 @@ def fastapi_app():
         )
 
     @web.post("/edit")
-    def edit(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    async def edit(request: Request):
+        req = await request.json()
         return svc.edit_sprite.remote(
             base_code=str(req.get("base_code", "")),
             instruction=str(req.get("instruction", "")),
@@ -494,7 +495,8 @@ def fastapi_app():
         )
 
     @web.post("/spritesheet")
-    def spritesheet(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    async def spritesheet(request: Request):
+        req = await request.json()
         return svc.generate_spritesheet.remote(
             prompt=str(req.get("prompt", "")),
             width=int(req.get("width", 64)),
@@ -504,7 +506,8 @@ def fastapi_app():
         )
 
     @web.post("/refine")
-    def refine(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    async def refine(request: Request):
+        req = await request.json()
         return svc.refine_sprite.remote(
             prompt=str(req.get("prompt", "")),
             draft_code=str(req.get("draft_code", "")),
@@ -515,7 +518,8 @@ def fastapi_app():
         )
 
     @web.post("/render")
-    def live_render(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    async def live_render(request: Request):
+        req = await request.json()
         width = int(req.get("width", 32))
         mode = str(req.get("mode", "static"))
         size = 128 if width >= 96 else (64 if width >= 48 else 32)

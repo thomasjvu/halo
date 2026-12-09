@@ -572,23 +572,25 @@ def score_eval_whitecircle(
     from pixel_inkling.whitecircle_scorer import score_conversations_sync
 
     eval_dir = Path(f"/mnt/halo/evals/{run_name}")
-    gen_path = eval_dir / "generations.jsonl"
+    gen_path = eval_dir / "eval_records.jsonl"
     if not gen_path.exists():
         raise FileNotFoundError(f"Missing {gen_path}")
 
     rows = [json.loads(ln) for ln in gen_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     convs = []
     for r in rows:
+        if "width" in r and "height" in r:
+            w, h = int(r["width"]), int(r["height"])
+        else:
+            w, h = (int(x) for x in str(r.get("resolution", "32x32")).split("x"))
         pmsgs = [
             {"role": "system", "content": CANVAS_SYSTEM_PROMPT},
             {
                 "role": "user",
-                "content": build_canvas_user_prompt(
-                    r["prompt"], int(r["width"]), int(r["height"]), bool(r.get("transparent", True))
-                ),
+                "content": build_canvas_user_prompt(r["prompt"], w, h, bool(r.get("transparent", True))),
             },
         ]
-        convs.append((pmsgs, r.get("generated_text", "")))
+        convs.append((pmsgs, r.get("raw_generation", r.get("generated_text", ""))))
 
     results, summary = score_conversations_sync(
         convs,

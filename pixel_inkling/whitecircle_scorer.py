@@ -80,6 +80,7 @@ async def score_conversations_whitecircle(
         sample = ScoringSample(
             prompt=prompt_msgs,
             completion=[{"role": "assistant", "content": completion_text}],
+            final_answer=completion_text,
         )
         term_scores: dict[str, float] = {}
         flagged_terms: list[str] = []

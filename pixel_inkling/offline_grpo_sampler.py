@@ -59,18 +59,19 @@ def main() -> None:
         for batch_start in range(0, len(selected), ppb):
             batch_rows = selected[batch_start : batch_start + ppb]
             batch_meta: list[tuple[str, int, int, list[dict[str, str]]]] = []
-            gen_items: list[tuple[str, int, int, int]] = []
+            gen_items: list[tuple[str, int, int, int, bool]] = []
 
             for row in batch_rows:
                 w, h = int(row["width"]), int(row["height"])
+                transparent = bool(row.get("transparent", True))
                 caption = row.get("baseten_caption") or row.get("caption") or ""
                 if not caption:
                     user_msg = row["messages"][1]["content"]
                     caption = user_msg.split("of:", 1)[-1].strip() if "of:" in user_msg else user_msg
-                prompt_msgs = build_offline_grpo_prompt(caption, w, h)
+                prompt_msgs = build_offline_grpo_prompt(caption, w, h, transparent=transparent)
                 batch_meta.append((caption, w, h, prompt_msgs))
                 for _ in range(args.group_size):
-                    gen_items.append((caption, w, h, 24))
+                    gen_items.append((caption, w, h, 24, transparent))
 
             # Generate all K candidates for `ppb` prompts in a single batched forward pass!
             batch_outs = generate_px1_batch(

@@ -1,11 +1,16 @@
-"""Build deduplicated multi-resolution (32x32, 64x64, 128x128) PX1 datasets for Halo SFT & eval.
+"""Build deduplicated multi-resolution (32x32 + 64x64) MIT/Apache-2.0 PX1 datasets for Halo SFT & eval.
+
+Clean open-license sources:
+  - 32x32 transparent sprites: azygod/pixelart-172k (MIT)
+  - 64x64 audited transparent sprites: ProbablyHumanAB/moss-pixelart-64 (Apache-2.0, #FF00FF chroma-keyed)
+  - 64x64 16-bit full-frame landscapes: cosmicproc/pixel-art-landscapes-20k (Apache-2.0)
 
 Usage:
     python -m pixel_inkling.dataset_builder \
-        --output_dir ./data/pixel_inkling_v1 \
-        --n_32 4000 --n_64 4000 --n_128 2000 \
-        --eval_per_res 50 \
-        --push_to_hub thomasjvu/pixel-inkling-v1
+        --output_dir /mnt/halo/data/pixel_inkling_v2 \
+        --n_32 14000 --n_64_sprites 452 --n_64_landscapes 5500 \
+        --eval_32 30 --eval_64_sprites 15 --eval_64_landscapes 30 \
+        --push_to_hub thomasjvu/pixel-inkling-v2 --private
 """
 
 from __future__ import annotations
@@ -35,24 +40,38 @@ def compute_dhash(image: Image.Image, hash_size: int = 8) -> str:
 
 
 def normalize_caption(text: str) -> str:
-    """Normalize caption text for deduplication."""
     return " ".join(text.lower().strip().split())
 
 
-def _extract_caption(row: dict[str, Any]) -> str:
-    for key in ("caption", "text", "prompt", "description", "label", "name"):
-        val = row.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    return ""
+def chroma_key_magenta(image: Image.Image, tolerance: int = 24) -> Image.Image:
+    """Convert uniform #FF00FF magenta background pixels into crisp RGBA transparency."""
+    arr = np.asarray(image.convert("RGBA"), dtype=np.uint8).copy()
+    is_magenta = (
+        (arr[:, :, 0] >= 255 - tolerance)
+        & (arr[:, :, 1] <= tolerance)
+        & (arr[:, :, 2] >= 255 - tolerance)
+    )
+    arr[is_magenta] = (0, 0, 0, 0)
+    return Image.fromarray(arr, mode="RGBA")
 
 
-def _extract_image(row: dict[str, Any]) -> Image.Image | None:
-    for key in ("image", "img", "sprite", "png"):
-        val = row.get(key)
-        if isinstance(val, Image.Image):
-            return val
-    return None
+def _clean_moss_caption(text: str) -> str:
+    """Strip moss-pixelart-64's generation-instruction boilerplate to keep the clean subject/pose prompt."""
+    cut = text.find("Use a compact silhouette")
+    if cut > 15:
+        text = text[:cut].strip()
+    text = text.replace("A single game sprite designed for a native 64x64 pixel grid, depicting ", "")
+    return text.strip()
+
+
+def _clean_landscape_caption(text: str) -> str:
+    """Keep concise 1-2 sentence landscape prompt without redundant boilerplate."""
+    text = text.replace("Pixel art landscape, 16-bit game style, crisp hard edges, limited color palette.", "").strip()
+    if len(text) > 260:
+        first_period = text.find(". ", 90)
+        if first_period != -1:
+            text = text[: first_period + 1]
+    return text.strip()
 
 
 def process_sprite_record(
@@ -62,8 +81,9 @@ def process_sprite_record(
     max_colors: int,
     max_chars: int,
     source_name: str,
+    transparent: bool = True,
 ) -> dict[str, Any] | None:
-    """Quantize, encode to PX1, and verify a single sprite record."""
+    """Quantize, encode to PX1, and strictly verify a single pixel-art record."""
     if not caption or len(caption.strip()) < 3:
         return None
 
@@ -72,7 +92,7 @@ def process_sprite_record(
     if len(px1) > max_chars:
         return None
 
-    _, metrics = verify_px1(px1, expected_width=target_size, expected_height=target_size)
+    _, metrics = verify_px1(px1, expected_width=target_size, expected_height=target_size, max_colors=max_colors)
     if not metrics.strict_valid or metrics.foreground_ratio < 0.04 or metrics.palette_count < 3:
         return None
 
@@ -84,109 +104,137 @@ def process_sprite_record(
         "width": target_size,
         "height": target_size,
         "max_colors": max_colors,
+        "transparent": transparent,
         "palette_count": metrics.palette_count,
         "caption": caption.strip(),
         "dhash": dhash,
         "cap_norm": normalize_caption(caption),
         "px1": px1,
         "px1_chars": len(px1),
-        "messages": build_sft_text_messages(caption, px1, target_size, target_size, max_colors),
+        "messages": build_sft_text_messages(
+            caption=caption,
+            px1=px1,
+            width=target_size,
+            height=target_size,
+            max_colors=max_colors,
+            transparent=transparent,
+        ),
     }
 
 
-def collect_from_hf_dataset(
-    repo_id: str,
-    split: str,
-    target_size: int,
+def collect_azygod_32(
     limit: int,
-    max_colors: int,
-    max_chars: int,
     seen_dhashes: set[str],
     seen_captions: set[str],
-    seed: int = 42,
+    seed: int,
 ) -> list[dict[str, Any]]:
-    """Stream from a HuggingFace dataset and collect deduplicated PX1 records."""
     from datasets import load_dataset  # noqa: PLC0415
 
-    ds = load_dataset(repo_id, split=split, streaming=True)
-    ds = ds.shuffle(seed=seed, buffer_size=2000)
-
+    ds = load_dataset("azygod/pixelart-172k", split="train", streaming=True)
+    ds = ds.shuffle(seed=seed, buffer_size=4000)
     records: list[dict[str, Any]] = []
-    source_tag = repo_id.split("/")[-1]
-
     for row in ds:
         if len(records) >= limit:
             break
-        img = _extract_image(row)
-        cap = _extract_caption(row)
-        if img is None or not cap:
+        img = row.get("image")
+        cap = (row.get("caption") or row.get("text") or "").strip()
+        if not isinstance(img, Image.Image) or not cap:
             continue
-
         cap_norm = normalize_caption(cap)
         if cap_norm in seen_captions:
             continue
-
         rec = process_sprite_record(
             image=img,
             caption=cap,
-            target_size=target_size,
-            max_colors=max_colors,
-            max_chars=max_chars,
-            source_name=source_tag,
+            target_size=32,
+            max_colors=24,
+            max_chars=3200,
+            source_name="pixelart-172k",
+            transparent=True,
         )
-        if rec is None:
-            continue
-        if rec["dhash"] in seen_dhashes:
-            continue
-
-        seen_dhashes.add(rec["dhash"])
-        seen_captions.add(cap_norm)
-        records.append(rec)
-
-    return records
-
-
-def collect_from_local_dir(
-    local_dir: Path,
-    target_size: int,
-    limit: int,
-    max_colors: int,
-    max_chars: int,
-    seen_dhashes: set[str],
-    seen_captions: set[str],
-    seed: int = 42,
-) -> list[dict[str, Any]]:
-    """Collect deduplicated PX1 records from a local CC0/open-license PNG sprite directory."""
-    pngs = sorted(local_dir.rglob("*.png"))
-    rng = random.Random(seed)
-    rng.shuffle(pngs)
-
-    records: list[dict[str, Any]] = []
-    for png_path in pngs:
-        if len(records) >= limit:
-            break
-        caption = png_path.stem.replace("_", " ").replace("-", " ").strip()
-        cap_norm = normalize_caption(caption)
-        if not cap_norm or cap_norm in seen_captions:
-            continue
-        try:
-            with Image.open(png_path) as img:
-                rec = process_sprite_record(
-                    image=img,
-                    caption=caption,
-                    target_size=target_size,
-                    max_colors=max_colors,
-                    max_chars=max_chars,
-                    source_name=f"local:{local_dir.name}",
-                )
-        except Exception:
-            continue
         if rec is None or rec["dhash"] in seen_dhashes:
             continue
         seen_dhashes.add(rec["dhash"])
         seen_captions.add(cap_norm)
         records.append(rec)
+    return records
 
+
+def collect_moss_64(
+    split: str,
+    limit: int,
+    seen_dhashes: set[str],
+    seen_captions: set[str],
+) -> list[dict[str, Any]]:
+    from datasets import load_dataset  # noqa: PLC0415
+
+    ds = load_dataset("ProbablyHumanAB/moss-pixelart-64", split=split)
+    records: list[dict[str, Any]] = []
+    for row in ds:
+        if len(records) >= limit:
+            break
+        img = row.get("image")
+        raw_cap = (row.get("text") or "").strip()
+        if not isinstance(img, Image.Image) or not raw_cap:
+            continue
+        cap = _clean_moss_caption(raw_cap)
+        cap_norm = normalize_caption(cap)
+        if cap_norm in seen_captions:
+            continue
+        keyed = chroma_key_magenta(img)
+        rec = process_sprite_record(
+            image=keyed,
+            caption=cap,
+            target_size=64,
+            max_colors=24,
+            max_chars=8500,
+            source_name="moss-pixelart-64",
+            transparent=True,
+        )
+        if rec is None or rec["dhash"] in seen_dhashes:
+            continue
+        seen_dhashes.add(rec["dhash"])
+        seen_captions.add(cap_norm)
+        records.append(rec)
+    return records
+
+
+def collect_landscapes_64(
+    limit: int,
+    seen_dhashes: set[str],
+    seen_captions: set[str],
+    seed: int,
+) -> list[dict[str, Any]]:
+    from datasets import load_dataset  # noqa: PLC0415
+
+    ds = load_dataset("cosmicproc/pixel-art-landscapes-20k", split="train", streaming=True)
+    ds = ds.shuffle(seed=seed, buffer_size=2000)
+    records: list[dict[str, Any]] = []
+    for row in ds:
+        if len(records) >= limit:
+            break
+        img = row.get("image_processed_64")
+        raw_cap = (row.get("prompt") or "").strip()
+        if not isinstance(img, Image.Image) or not raw_cap:
+            continue
+        cap = _clean_landscape_caption(raw_cap)
+        cap_norm = normalize_caption(cap)
+        if cap_norm in seen_captions:
+            continue
+        rec = process_sprite_record(
+            image=img,
+            caption=cap,
+            target_size=64,
+            max_colors=24,
+            max_chars=11000,
+            source_name="landscapes-64",
+            transparent=False,
+        )
+        if rec is None or rec["dhash"] in seen_dhashes:
+            continue
+        seen_dhashes.add(rec["dhash"])
+        seen_captions.add(cap_norm)
+        records.append(rec)
     return records
 
 
@@ -198,116 +246,79 @@ def write_jsonl(records: list[dict[str, Any]], path: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build multi-resolution Pixel-Inkling SFT & eval datasets.")
+    parser = argparse.ArgumentParser(description="Build multi-res 32x32 + 64x64 Pixel-Inkling SFT & eval datasets.")
     parser.add_argument("--output_dir", type=Path, required=True)
-    parser.add_argument("--n_32", type=int, default=4000, help="Number of 32x32 examples (MIT azygod/pixelart-172k)")
-    parser.add_argument("--n_64", type=int, default=0, help="Number of 64x64 examples (local CC0 dir or gated HF)")
-    parser.add_argument("--n_128", type=int, default=0, help="Number of 128x128 examples (local CC0 dir or gated HF)")
-    parser.add_argument("--local_dir", type=Path, default=None, help="Optional local CC0 PNG sprite dir for 64x64/128x128")
-    parser.add_argument(
-        "--allow_alucard",
-        action="store_true",
-        help="Explicitly opt into evilsocket/alucard-sprites after verifying attribution/license requirements",
-    )
-    parser.add_argument("--eval_per_res", type=int, default=50, help="Held-out eval items per resolution")
+    parser.add_argument("--n_32", type=int, default=14000, help="32x32 train sprites (MIT azygod/pixelart-172k)")
+    parser.add_argument("--n_64_sprites", type=int, default=452, help="64x64 train sprites (Apache-2.0 moss-pixelart-64)")
+    parser.add_argument("--moss_oversample", type=int, default=2, help="Repeat factor for high-craft 64x64 moss sprites")
+    parser.add_argument("--n_64_landscapes", type=int, default=5500, help="64x64 train landscapes (Apache-2.0)")
+    parser.add_argument("--eval_32", type=int, default=30)
+    parser.add_argument("--eval_64_sprites", type=int, default=15)
+    parser.add_argument("--eval_64_landscapes", type=int, default=30)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--push_to_hub", type=str, default="", help="Optional HF dataset repo ID")
-    parser.add_argument("--private", action="store_true", help="Keep HF dataset private while iterating")
+    parser.add_argument("--push_to_hub", type=str, default="")
+    parser.add_argument("--private", action="store_true")
     args = parser.parse_args()
 
     rng = random.Random(args.seed)
     seen_dhashes: set[str] = set()
     seen_captions: set[str] = set()
 
-    buckets: dict[int, list[dict[str, Any]]] = {}
-
-    if args.n_32 > 0:
-        print(f"Collecting {args.n_32 + args.eval_per_res} 32x32 sprites from azygod/pixelart-172k...")
-        buckets[32] = collect_from_hf_dataset(
-            repo_id="azygod/pixelart-172k",
-            split="train",
-            target_size=32,
-            limit=args.n_32 + args.eval_per_res,
-            max_colors=24,
-            max_chars=3500,
-            seen_dhashes=seen_dhashes,
-            seen_captions=seen_captions,
-            seed=args.seed,
-        )
-
-    if args.n_64 > 0:
-        if args.local_dir is not None:
-            print(f"Collecting {args.n_64 + args.eval_per_res} 64x64 sprites from {args.local_dir}...")
-            buckets[64] = collect_from_local_dir(
-                local_dir=args.local_dir,
-                target_size=64,
-                limit=args.n_64 + args.eval_per_res,
-                max_colors=24,
-                max_chars=8000,
-                seen_dhashes=seen_dhashes,
-                seen_captions=seen_captions,
-                seed=args.seed + 1,
-            )
-        elif args.allow_alucard:
-            print(f"Collecting {args.n_64 + args.eval_per_res} 64x64 sprites from evilsocket/alucard-sprites...")
-            buckets[64] = collect_from_hf_dataset(
-                repo_id="evilsocket/alucard-sprites",
-                split="train",
-                target_size=64,
-                limit=args.n_64 + args.eval_per_res,
-                max_colors=24,
-                max_chars=8000,
-                seen_dhashes=seen_dhashes,
-                seen_captions=seen_captions,
-                seed=args.seed + 1,
-            )
-        else:
-            raise SystemExit("n_64 > 0 requires --local_dir <cc0_png_dir> or explicit --allow_alucard.")
-
-    if args.n_128 > 0:
-        if args.local_dir is not None:
-            print(f"Collecting {args.n_128 + args.eval_per_res} 128x128 sprites from {args.local_dir}...")
-            buckets[128] = collect_from_local_dir(
-                local_dir=args.local_dir,
-                target_size=128,
-                limit=args.n_128 + args.eval_per_res,
-                max_colors=24,
-                max_chars=16000,
-                seen_dhashes=seen_dhashes,
-                seen_captions=seen_captions,
-                seed=args.seed + 2,
-            )
-        elif args.allow_alucard:
-            print(f"Collecting {args.n_128 + args.eval_per_res} 128x128 sprites from evilsocket/alucard-sprites...")
-            buckets[128] = collect_from_hf_dataset(
-                repo_id="evilsocket/alucard-sprites",
-                split="train",
-                target_size=128,
-                limit=args.n_128 + args.eval_per_res,
-                max_colors=24,
-                max_chars=16000,
-                seen_dhashes=seen_dhashes,
-                seen_captions=seen_captions,
-                seed=args.seed + 2,
-            )
-        else:
-            raise SystemExit("n_128 > 0 requires --local_dir <cc0_png_dir> or explicit --allow_alucard.")
-
     train_rows: list[dict[str, Any]] = []
     eval_rows: list[dict[str, Any]] = []
+    source_stats: dict[str, dict[str, Any]] = {}
 
-    for res, items in buckets.items():
+    if args.n_32 > 0 or args.eval_32 > 0:
+        print(f"Collecting {args.n_32 + args.eval_32} 32x32 sprites from azygod/pixelart-172k...", flush=True)
+        items = collect_azygod_32(args.n_32 + args.eval_32, seen_dhashes, seen_captions, seed=args.seed)
         rng.shuffle(items)
-        n_eval = min(args.eval_per_res, max(1, len(items) // 10))
-        eval_split = items[:n_eval]
-        train_split = items[n_eval:]
-        print(f"Resolution {res}x{res}: {len(train_split)} train, {len(eval_split)} held-out eval")
-        train_rows.extend(train_split)
-        eval_rows.extend(eval_split)
+        eval_part = items[: args.eval_32]
+        train_part = items[args.eval_32 :]
+        train_rows.extend(train_part)
+        eval_rows.extend(eval_part)
+        source_stats["32x32_sprites"] = {
+            "train": len(train_part),
+            "eval": len(eval_part),
+            "avg_px1_chars": round(sum(x["px1_chars"] for x in items) / max(1, len(items)), 1),
+        }
+
+    if args.n_64_sprites > 0 or args.eval_64_sprites > 0:
+        print("Collecting 64x64 sprites from ProbablyHumanAB/moss-pixelart-64 (train & validation)...", flush=True)
+        moss_val = collect_moss_64("validation", args.eval_64_sprites, seen_dhashes, seen_captions)
+        moss_train = collect_moss_64("train", args.n_64_sprites, seen_dhashes, seen_captions)
+        eval_rows.extend(moss_val)
+        for _ in range(max(1, args.moss_oversample)):
+            train_rows.extend(moss_train)
+        all_moss = moss_train + moss_val
+        source_stats["64x64_sprites"] = {
+            "train_unique": len(moss_train),
+            "train_with_oversample": len(moss_train) * max(1, args.moss_oversample),
+            "eval": len(moss_val),
+            "avg_px1_chars": round(sum(x["px1_chars"] for x in all_moss) / max(1, len(all_moss)), 1),
+        }
+
+    if args.n_64_landscapes > 0 or args.eval_64_landscapes > 0:
+        print(
+            f"Collecting {args.n_64_landscapes + args.eval_64_landscapes} 64x64 landscapes from cosmicproc/pixel-art-landscapes-20k...",
+            flush=True,
+        )
+        items = collect_landscapes_64(
+            args.n_64_landscapes + args.eval_64_landscapes, seen_dhashes, seen_captions, seed=args.seed + 1
+        )
+        rng.shuffle(items)
+        eval_part = items[: args.eval_64_landscapes]
+        train_part = items[args.eval_64_landscapes :]
+        train_rows.extend(train_part)
+        eval_rows.extend(eval_part)
+        source_stats["64x64_landscapes"] = {
+            "train": len(train_part),
+            "eval": len(eval_part),
+            "avg_px1_chars": round(sum(x["px1_chars"] for x in items) / max(1, len(items)), 1),
+        }
 
     rng.shuffle(train_rows)
 
-    # Double-check zero train/eval overlap by dhash and normalized caption.
+    # Strict disjointness check between train and eval.
     train_dhashes = {r["dhash"] for r in train_rows}
     eval_dhashes = {r["dhash"] for r in eval_rows}
     assert train_dhashes.isdisjoint(eval_dhashes), "Found dHash overlap between train and eval!"
@@ -318,9 +329,11 @@ def main() -> None:
     def _to_public_row(r: dict[str, Any]) -> dict[str, Any]:
         return {
             "id": r["id"],
+            "source": r["source"],
             "width": r["width"],
             "height": r["height"],
             "max_colors": r["max_colors"],
+            "transparent": r["transparent"],
             "caption": r["caption"],
             "reference_px1": r["px1"],
             "messages": r["messages"],
@@ -335,16 +348,10 @@ def main() -> None:
     stats = {
         "total_train": len(sft_train),
         "total_eval": len(sft_eval),
-        "by_resolution": {
-            str(res): {
-                "count": len(items),
-                "avg_px1_chars": round(sum(x["px1_chars"] for x in items) / max(1, len(items)), 1),
-            }
-            for res, items in buckets.items()
-        },
+        "sources": source_stats,
     }
     (args.output_dir / "stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
-    print(f"Saved dataset to {args.output_dir}: {json.dumps(stats, indent=2)}")
+    print(f"Saved multi-res dataset to {args.output_dir}:\n{json.dumps(stats, indent=2)}", flush=True)
 
     if args.push_to_hub:
         from datasets import Dataset, DatasetDict  # noqa: PLC0415
@@ -356,7 +363,7 @@ def main() -> None:
             }
         )
         dd.push_to_hub(args.push_to_hub, private=args.private)
-        print(f"Pushed dataset to https://huggingface.co/datasets/{args.push_to_hub}")
+        print(f"Pushed dataset to https://huggingface.co/datasets/{args.push_to_hub}", flush=True)
 
 
 if __name__ == "__main__":

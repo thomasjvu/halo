@@ -117,19 +117,33 @@ def verify_px1(
     speckle_ratio = _compute_speckle_ratio(parsed.grid)
     cleanliness_score = max(0.0, 1.0 - max(0.0, speckle_ratio - 0.12) * 1.5)
 
+    # Penalize degenerate vertical-stripe copying across non-empty consecutive rows.
+    non_empty_rows = [y for y in range(height) if np.any(opaque_mask[y])]
+    if len(non_empty_rows) >= 4:
+        same_adj = sum(
+            1
+            for a, b in zip(non_empty_rows[:-1], non_empty_rows[1:], strict=True)
+            if np.array_equal(parsed.grid[a], parsed.grid[b])
+        )
+        copy_ratio = same_adj / max(1, len(non_empty_rows) - 1)
+        row_diversity_score = max(0.0, 1.0 - max(0.0, copy_ratio - 0.35) * 1.5)
+    else:
+        row_diversity_score = 0.5
+
     structural_score = (
         0.35 * width_acc
-        + 0.25 * height_acc
-        + 0.15 * fg_score
-        + 0.15 * palette_score
+        + 0.22 * height_acc
+        + 0.13 * fg_score
+        + 0.12 * palette_score
         + 0.10 * cleanliness_score
+        + 0.08 * row_diversity_score
     )
 
-    # Strict validity bonus + visual alignment (e.g., SigLIP cosine similarity scaled to [0, 1]).
+    # Strict validity bonus + visual alignment (CLIP cosine similarity scaled to [0, 1]).
     strict_bonus = 0.25 if parsed.strict_valid else 0.0
     if visual_alignment_score is not None:
         vis = max(0.0, min(1.0, float(visual_alignment_score)))
-        composite = 0.45 * structural_score + 0.15 * (1.0 if parsed.strict_valid else 0.0) + 0.40 * vis
+        composite = 0.40 * structural_score + 0.20 * (1.0 if parsed.strict_valid else 0.0) + 0.40 * vis
     else:
         composite = 0.75 * structural_score + strict_bonus
 

@@ -64,7 +64,15 @@ gpu_image = (
 
 
 def _ensure_dirs() -> None:
-    for sub in ("hf", "hf/datasets", "tmp", "data/pixel_inkling_v1", "checkpoints", "evals"):
+    for sub in (
+        "hf",
+        "hf/datasets",
+        "tmp",
+        "data/pixel_inkling_v1",
+        "data/pixel_inkling_v2",
+        "checkpoints",
+        "evals",
+    ):
         (Path("/mnt/halo") / sub).mkdir(parents=True, exist_ok=True)
 
 
@@ -84,10 +92,13 @@ def _run(cmd: list[str], cwd: str = "/workspace") -> None:
     timeout=2 * 3600,
 )
 def build_dataset(
-    n_32: int = 4000,
-    n_64: int = 0,
-    n_128: int = 0,
-    eval_per_res: int = 50,
+    output_dir: str = "/mnt/halo/data/pixel_inkling_v2",
+    n_32: int = 14000,
+    n_64_sprites: int = 452,
+    n_64_landscapes: int = 5500,
+    eval_32: int = 30,
+    eval_64_sprites: int = 15,
+    eval_64_landscapes: int = 30,
     push_to_hub: str = "",
     private: bool = True,
 ) -> None:
@@ -97,15 +108,19 @@ def build_dataset(
         "-m",
         "pixel_inkling.dataset_builder",
         "--output_dir",
-        "/mnt/halo/data/pixel_inkling_v1",
+        output_dir,
         "--n_32",
         str(n_32),
-        "--n_64",
-        str(n_64),
-        "--n_128",
-        str(n_128),
-        "--eval_per_res",
-        str(eval_per_res),
+        "--n_64_sprites",
+        str(n_64_sprites),
+        "--n_64_landscapes",
+        str(n_64_landscapes),
+        "--eval_32",
+        str(eval_32),
+        "--eval_64_sprites",
+        str(eval_64_sprites),
+        "--eval_64_landscapes",
+        str(eval_64_landscapes),
     ]
     if push_to_hub:
         cmd.extend(["--push_to_hub", push_to_hub])
@@ -156,20 +171,21 @@ def caption_with_baseten(
     timeout=6 * 3600,
 )
 def train_sft(
-    dataset_path: str = "/mnt/halo/data/pixel_inkling_v1/train_sft.jsonl",
-    output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-pixel-sft",
-    num_train_epochs: float = 3.0,
+    config_file: str = "pixel_inkling/configs/inkling2_mini_pixel_sft_v2.yaml",
+    dataset_path: str = "/mnt/halo/data/pixel_inkling_v2/train_sft.jsonl",
+    output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-pixel-sft-v2",
+    num_train_epochs: float = 2.0,
     learning_rate: float = 1.5e-4,
     hub_model_id: str = "",
 ) -> None:
     _ensure_dirs()
-    # Patch dataset path in a temporary runtime YAML so Halo's strict CLI config checks pass cleanly.
-    src_cfg = Path("/workspace/pixel_inkling/configs/inkling2_mini_pixel_sft.yaml").read_text(encoding="utf-8")
+    src_cfg = (Path("/workspace") / config_file).read_text(encoding="utf-8")
     run_cfg = Path("/mnt/halo/tmp/run_sft.yaml")
-    run_cfg.write_text(
-        src_cfg.replace("/mnt/halo/data/pixel_inkling_v1/train_sft.jsonl", dataset_path),
-        encoding="utf-8",
+    # Replace either v1 or v2 default dataset path cleanly.
+    patched = src_cfg.replace("/mnt/halo/data/pixel_inkling_v1/train_sft.jsonl", dataset_path).replace(
+        "/mnt/halo/data/pixel_inkling_v2/train_sft.jsonl", dataset_path
     )
+    run_cfg.write_text(patched, encoding="utf-8")
 
     cmd = [
         "python",
@@ -191,14 +207,57 @@ def train_sft(
     gpu="B200",
     volumes={"/mnt/halo": volume},
     secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=2 * 3600,
+)
+def merge_lora(
+    adapter_path: str = "/mnt/halo/checkpoints/inkling2-mini-pixel-sft-v2",
+    output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-pixel-sft-v2-merged",
+    base_model: str = "thinkingmachines/Inkling-2-Mini",
+) -> None:
+    """Merge a PEFT LoRA adapter into Inkling-2-Mini BF16 weights for Stage-2 Offline GRPO or Hub export."""
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForImageTextToText, AutoTokenizer
+
+    _ensure_dirs()
+    print(f"Loading base {base_model} + adapter {adapter_path}...", flush=True)
+    tok = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True)
+    model = AutoModelForImageTextToText.from_pretrained(
+        base_model, dtype=torch.bfloat16, device_map="auto", trust_remote_code=True
+    )
+    peft_model = PeftModel.from_pretrained(model, adapter_path)
+    merged = peft_model.merge_and_unload()
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"Saving merged BF16 model to {out}...", flush=True)
+    merged.save_pretrained(out, safe_serialization=True)
+    tok.save_pretrained(out)
+    # Remove stale modelopt quantization_config so Halo loads merged bf16 cleanly without warnings.
+    cfg_path = out / "config.json"
+    if cfg_path.exists():
+        import json
+
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg.pop("quantization_config", None)
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    volume.commit()
+    print(f"Merged checkpoint committed to {out}", flush=True)
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
     timeout=4 * 3600,
 )
 def sample_offline_grpo(
-    adapter_path: str = "/mnt/halo/checkpoints/inkling2-mini-pixel-sft",
-    train_jsonl: str = "/mnt/halo/data/pixel_inkling_v1/train_sft.jsonl",
-    output_jsonl: str = "/mnt/halo/data/pixel_inkling_v1/offline_grpo_train.jsonl",
+    adapter_path: str = "/mnt/halo/checkpoints/inkling2-mini-pixel-sft-v2",
+    train_jsonl: str = "/mnt/halo/data/pixel_inkling_v2/train_sft.jsonl",
+    output_jsonl: str = "/mnt/halo/data/pixel_inkling_v2/offline_grpo_train.jsonl",
     num_prompts: int = 400,
     group_size: int = 6,
+    max_new_tokens: int = 3072,
 ) -> None:
     _ensure_dirs()
     cmd = [
@@ -217,6 +276,8 @@ def sample_offline_grpo(
         str(num_prompts),
         "--group_size",
         str(group_size),
+        "--max_new_tokens",
+        str(max_new_tokens),
     ]
     _run(cmd)
     volume.commit()

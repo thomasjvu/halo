@@ -109,12 +109,12 @@ def load_inkling_model(model_id: str, adapter_path: str | None = None):
 def generate_px1_batch(
     model: Any,
     tokenizer: Any,
-    items: list[tuple[str, int, int, int]],
+    items: list[tuple[str, int, int, int, bool]],
     seed: int,
     max_new_tokens: int,
     temperature: float,
 ) -> list[tuple[str, int, bool]]:
-    """Generate a batch of PX1 sprites in parallel with left-padding."""
+    """Generate a batch of PX1 sprites/scenes in parallel with left-padding."""
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
@@ -124,12 +124,12 @@ def generate_px1_batch(
         tokenizer.apply_chat_template(
             [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_text_to_sprite_prompt(caption, w, h, max_colors)},
+                {"role": "user", "content": build_text_to_sprite_prompt(caption, w, h, max_colors, transparent)},
             ],
             tokenize=False,
             add_generation_prompt=True,
         )
-        for caption, w, h, max_colors in items
+        for caption, w, h, max_colors, transparent in items
     ]
     inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(model.device)
     prompt_len = int(inputs["input_ids"].shape[1])
@@ -179,7 +179,7 @@ def generate_px1(
     return generate_px1_batch(
         model=model,
         tokenizer=tokenizer,
-        items=[(caption, width, height, max_colors)],
+        items=[(caption, width, height, max_colors, True)],
         seed=seed,
         max_new_tokens=max_new_tokens,
         temperature=temperature,
@@ -219,7 +219,13 @@ def main() -> None:
         for batch_start in range(0, len(rows), bs):
             batch_rows = rows[batch_start : batch_start + bs]
             batch_items = [
-                (r["caption"], int(r["width"]), int(r["height"]), int(r.get("max_colors", 24)))
+                (
+                    r["caption"],
+                    int(r["width"]),
+                    int(r["height"]),
+                    int(r.get("max_colors", 24)),
+                    bool(r.get("transparent", True)),
+                )
                 for r in batch_rows
             ]
             batch_outs = generate_px1_batch(

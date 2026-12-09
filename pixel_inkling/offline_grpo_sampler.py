@@ -44,8 +44,19 @@ def main() -> None:
 
     rows = [json.loads(ln) for ln in args.train_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
     rng = random.Random(args.seed)
-    rng.shuffle(rows)
-    selected = rows[: args.num_prompts]
+    # Stratify 60% 32x32 / 40% 64x64 when both resolutions exist, then group by size to eliminate batch stragglers.
+    rows_32 = [r for r in rows if int(r["width"]) <= 32]
+    rows_64 = [r for r in rows if int(r["width"]) > 32]
+    rng.shuffle(rows_32)
+    rng.shuffle(rows_64)
+    if rows_32 and rows_64:
+        n_64 = min(len(rows_64), int(args.num_prompts * 0.4))
+        n_32 = min(len(rows_32), args.num_prompts - n_64)
+        selected = rows_32[:n_32] + rows_64[:n_64]
+    else:
+        rng.shuffle(rows)
+        selected = rows[: args.num_prompts]
+    selected.sort(key=lambda r: (int(r["width"]), int(r["height"])))
 
     model, tokenizer = load_inkling_model(args.model, adapter_path=args.adapter or None)
     scorer = CLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
@@ -73,13 +84,16 @@ def main() -> None:
                 for _ in range(args.group_size):
                     gen_items.append((caption, w, h, 24, transparent))
 
+            batch_max_w = max(w for _, w, _, _ in batch_meta)
+            batch_max_tokens = min(args.max_new_tokens, 1536 if batch_max_w <= 32 else args.max_new_tokens)
+
             # Generate all K candidates for `ppb` prompts in a single batched forward pass!
             batch_outs = generate_px1_batch(
                 model=model,
                 tokenizer=tokenizer,
                 items=gen_items,
                 seed=args.seed + batch_start * 100,
-                max_new_tokens=args.max_new_tokens,
+                max_new_tokens=batch_max_tokens,
                 temperature=args.temperature,
             )
 

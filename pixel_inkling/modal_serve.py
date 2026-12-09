@@ -46,8 +46,9 @@ serve_image = (
             "PYTHONPATH": "/workspace",
             "HF_HOME": "/mnt/halo/hf",
             "TMPDIR": "/mnt/halo/tmp",
-            "PIXEL_INKLING_BASE_MODEL": "/mnt/halo/checkpoints/inkling2-mini-canvas-sft-merged",
-            "PIXEL_INKLING_ADAPTER_PATH": "/mnt/halo/checkpoints/inkling2-mini-canvas-offline-grpo",
+            "PIXEL_INKLING_BASE_MODEL": "/mnt/halo/checkpoints/pixel-inkling-v2-final",
+            "PIXEL_INKLING_FALLBACK_MODEL": "/mnt/halo/checkpoints/inkling2-mini-studio-vlm-merged",
+            "PIXEL_INKLING_ADAPTER_PATH": "",
         }
     )
     .add_local_dir("pixel_inkling", remote_path="/workspace/pixel_inkling")
@@ -96,14 +97,17 @@ class PixelInklingService:
         from pixel_inkling.eval_pixel_inkling import load_inkling_model
 
         base_default = os.environ.get("PIXEL_INKLING_BASE_MODEL", "thinkingmachines/Inkling-2-Mini")
+        fallback_default = os.environ.get("PIXEL_INKLING_FALLBACK_MODEL", "/mnt/halo/checkpoints/inkling2-mini-studio-vlm-merged")
         adapter_default = os.environ.get("PIXEL_INKLING_ADAPTER_PATH", "").strip()
 
-        # Graceful fallback chain if GRPO checkpoint isn't merged yet
+        # Graceful fallback chain: pixel-inkling-v2-final (SFT+VLM+GRPO) -> studio-vlm-merged -> base
         if base_default.startswith("/") and not Path(base_default).exists():
-            base_default = "thinkingmachines/Inkling-2-Mini"
+            if Path(fallback_default).exists():
+                base_default = fallback_default
+            else:
+                base_default = "thinkingmachines/Inkling-2-Mini"
         if adapter_default and not Path(adapter_default).exists():
-            fallback = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft"
-            adapter_default = fallback if Path(fallback).exists() else ""
+            adapter_default = ""
 
         self.base_model = base_default
         self.adapter_path = adapter_default

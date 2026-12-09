@@ -33,6 +33,7 @@ from pixel_inkling.canvas_verifier import verify_canvas_script
 from pixel_inkling.codec import render_rgba
 from pixel_inkling.eval_canvas import _extract_final_channel
 from pixel_inkling.eval_pixel_inkling import CLIPScorer, load_inkling_model
+from pixel_inkling.lpc_rig import execute_lpc_rig_script
 from pixel_inkling.spritesheet_4dir import execute_4dir_sheet, render_4x4_sheet
 
 
@@ -131,6 +132,17 @@ def _score_deterministic_and_clip(
         reward = 0.25 + 0.25 * ares.avg_craft + 0.15 * motion_bonus + 0.35 * clip_val
         return True, float(reward), clip_val
 
+    if task == "lpc_rig":
+        lres = execute_lpc_rig_script(gen_text)
+        if not lres.ok or not lres.frames_by_dir:
+            return False, 0.0, None
+        front = np.asarray(lres.frames_by_dir["down"][0], dtype=np.uint8)
+        rgb = render_rgba(front, scale=4, background=(128, 128, 128))
+        clip_val = scorer.score(rgb, f"16-bit pixel art RPG character sprite: {prompt}")
+        vfx_bonus = min(1.0, lres.vfx_ops / 6.0)
+        reward = 0.30 + 0.25 * vfx_bonus + 0.45 * clip_val
+        return True, float(reward), clip_val
+
     if task == "sheet4dir":
         sres = execute_4dir_sheet(gen_text, width=w, height=h)
         if not sres.ok or not sres.frames_by_dir:
@@ -189,7 +201,7 @@ def _stratified_sample(rows: list[dict[str, Any]], num_prompts: int, seed: int) 
             "static": int(num_prompts * 0.50),
             "animate": int(num_prompts * 0.15),
             "edit": int(num_prompts * 0.15),
-            "sheet4dir": int(num_prompts * 0.20),
+            "lpc_rig": int(num_prompts * 0.20),
         }
         selected = []
         used_ids: set[str] = set()

@@ -92,6 +92,7 @@ class PixelInklingService:
     @modal.enter()
     def load_model(self) -> None:
         from pathlib import Path
+        from transformers import AutoProcessor
         from pixel_inkling.eval_pixel_inkling import load_inkling_model
 
         base_default = os.environ.get("PIXEL_INKLING_BASE_MODEL", "thinkingmachines/Inkling-2-Mini")
@@ -110,6 +111,7 @@ class PixelInklingService:
             self.base_model,
             adapter_path=self.adapter_path or None,
         )
+        self.processor = AutoProcessor.from_pretrained("thinkingmachines/Inkling-2-Mini", trust_remote_code=True)
 
     def _run_chat(
         self,
@@ -270,63 +272,155 @@ class PixelInklingService:
     def generate_spritesheet(
         self,
         prompt: str,
-        width: int = 32,
+        width: int = 64,
         temperature: float = 0.6,
         seed: int = 42,
-        duration_ms: int = 160,
+        duration_ms: int = 150,
     ) -> dict[str, Any]:
         from pixel_inkling.canvas import extract_python_code
-        from pixel_inkling.spritesheet_4dir import (
+        from pixel_inkling.lpc_rig import (
             DIRECTIONS,
-            SHEET4DIR_SYSTEM_PROMPT,
-            build_4dir_user_prompt,
-            execute_4dir_sheet,
-            render_4x4_sheet,
+            LPC_RIG_SYSTEM_PROMPT,
+            build_lpc_rig_user_prompt,
+            execute_lpc_rig_script,
         )
+        from pixel_inkling.spritesheet_4dir import render_4x4_sheet
 
-        size = 64 if width >= 48 else 32
         gen_text, latency_s = self._run_chat(
-            SHEET4DIR_SYSTEM_PROMPT,
-            build_4dir_user_prompt(prompt, size, size),
-            max_new_tokens=2560,
+            LPC_RIG_SYSTEM_PROMPT,
+            build_lpc_rig_user_prompt(prompt),
+            max_new_tokens=1800,
             temperature=temperature,
             seed=seed,
         )
         code = extract_python_code(gen_text)
-        sres = execute_4dir_sheet(code, width=size, height=size)
-        scale = 256 // size
+        lres = execute_lpc_rig_script(code)
+        scale = 4
         sheet_uri = None
         frames_by_dir_uri: dict[str, list[str]] = {}
         gifs_by_dir_uri: dict[str, str] = {}
-        if sres.frames_by_dir:
-            sheet_img = render_4x4_sheet(sres.frames_by_dir, scale=max(2, 128 // size))
+        if lres.frames_by_dir:
+            sheet_img = render_4x4_sheet(lres.frames_by_dir, scale=2)
             sheet_uri = _img_to_data_uri(sheet_img, scale=1)
             for d in DIRECTIONS:
-                if d in sres.frames_by_dir and sres.frames_by_dir[d]:
-                    frames_by_dir_uri[d] = [_img_to_data_uri(f, scale=scale) for f in sres.frames_by_dir[d]]
+                if d in lres.frames_by_dir and lres.frames_by_dir[d]:
+                    frames_by_dir_uri[d] = [_img_to_data_uri(f, scale=scale) for f in lres.frames_by_dir[d]]
                     gifs_by_dir_uri[d] = _frames_to_gif_uri(
-                        sres.frames_by_dir[d], scale=scale, duration_ms=duration_ms
+                        lres.frames_by_dir[d], scale=scale, duration_ms=duration_ms
                     )
         return {
-            "ok": sres.ok,
-            "error": sres.error,
+            "ok": lres.ok,
+            "error": lres.error,
             "prompt": prompt,
-            "width": size,
-            "height": size,
+            "width": 64,
+            "height": 64,
             "code": code,
             "sheet_data_uri": sheet_uri,
             "frames_by_dir": frames_by_dir_uri,
             "gifs_by_dir": gifs_by_dir_uri,
             "latency_s": latency_s,
             "metrics": {
-                "craft_score": round(sres.avg_craft, 4),
-                "walk_motion": round(sres.walk_motion, 4),
-                "dir_distinctness": round(sres.dir_distinctness, 4),
+                "vfx_ops": lres.vfx_ops,
+                "walk_motion": round(lres.walk_motion, 4),
+                "dir_distinctness": round(lres.dir_distinctness, 4),
+            },
+        }
+
+    @modal.method()
+    def refine_sprite(
+        self,
+        prompt: str,
+        draft_code: str,
+        width: int = 32,
+        transparent: bool = True,
+        temperature: float = 0.5,
+        seed: int = 42,
+    ) -> dict[str, Any]:
+        import torch
+        from pixel_inkling.canvas import extract_python_code
+        from pixel_inkling.canvas_verifier import verify_canvas_script
+        from pixel_inkling.eval_canvas import _extract_final_channel
+        from pixel_inkling.visual_refine import (
+            VISUAL_REFINE_SYSTEM_PROMPT,
+            build_visual_refine_user_text,
+            render_inspection_png,
+        )
+
+        size = 64 if width >= 48 else 32
+        exec1, m1 = verify_canvas_script(draft_code, width=size, height=size, transparent=transparent)
+        inspect_img = render_inspection_png(exec1.image if exec1.ok else None, size, size)
+        user_text = build_visual_refine_user_text(
+            prompt, size, size, transparent, draft_code, error="" if exec1.ok else m1.error
+        )
+        messages = [
+            {"role": "system", "content": VISUAL_REFINE_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": inspect_img},
+                    {"type": "text", "text": user_text},
+                ],
+            },
+        ]
+        t0 = time.perf_counter()
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+        try:
+            inputs = self.processor.apply_chat_template(
+                messages,
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+                reasoning_effort="low",
+            ).to(self.model.device)
+        except TypeError:
+            inputs = self.processor.apply_chat_template(
+                messages,
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+            ).to(self.model.device)
+        prompt_len = inputs["input_ids"].shape[1]
+        with torch.inference_mode():
+            out = self.model.generate(
+                **inputs,
+                max_new_tokens=2048,
+                do_sample=temperature > 0.0,
+                temperature=temperature if temperature > 0.0 else None,
+                top_p=0.95 if temperature > 0.0 else None,
+                pad_token_id=self.tokenizer.pad_token_id or self.tokenizer.eos_token_id,
+                eos_token_id=self.tokenizer.eos_token_id,
+            )
+        latency_s = round(time.perf_counter() - t0, 2)
+        gen_ids = out[0, prompt_len:]
+        t2_text = _extract_final_channel(
+            self.tokenizer.decode(gen_ids, skip_special_tokens=False),
+            self.tokenizer.decode(gen_ids, skip_special_tokens=True),
+        )
+        critique = t2_text.split("```", 1)[0].strip() if "```" in t2_text else ""
+        code = extract_python_code(t2_text)
+        exec2, m2 = verify_canvas_script(code, width=size, height=size, transparent=transparent)
+        scale = 256 // size
+        return {
+            "ok": exec2.ok,
+            "error": exec2.error,
+            "critique": critique,
+            "code": code,
+            "png_data_uri": _img_to_data_uri(exec2.image, scale=scale) if exec2.image else None,
+            "latency_s": latency_s,
+            "metrics": {
+                "t1_craft": round(m1.craft_score, 4),
+                "t2_craft": round(m2.craft_score, 4),
+                "t1_ops": m1.op_count,
+                "t2_ops": m2.op_count,
             },
         }
 
 
-@app.function(image=cpu_web_image)
+@app.function(image=cpu_web_image, volumes={"/mnt/halo": volume})
 @modal.asgi_app()
 def fastapi_app():
     from fastapi import FastAPI
@@ -335,7 +429,8 @@ def fastapi_app():
 
     from pixel_inkling.anim_and_edit import execute_anim_script
     from pixel_inkling.canvas import execute_canvas_script, extract_python_code
-    from pixel_inkling.spritesheet_4dir import DIRECTIONS, execute_4dir_sheet, render_4x4_sheet
+    from pixel_inkling.lpc_rig import DIRECTIONS, execute_lpc_rig_script
+    from pixel_inkling.spritesheet_4dir import render_4x4_sheet
 
     web = FastAPI(title="Pixel-Inkling Studio API", version="2.0.0")
     web.add_middleware(
@@ -380,16 +475,35 @@ def fastapi_app():
         mode: str = Field(default="static")  # static | animate | sheet4dir
         width: int = Field(default=32)
 
+    class RefineRequest(BaseModel):
+        prompt: str = Field(..., min_length=2, max_length=400)
+        draft_code: str = Field(..., min_length=10, max_length=20000)
+        width: int = Field(default=32)
+        transparent: bool = Field(default=True)
+        temperature: float = Field(default=0.5, ge=0.0, le=1.2)
+        seed: int = Field(default=42)
+
     svc = PixelInklingService()
 
     @web.get("/health")
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "model": "thinkingmachines/Inkling-2-Mini (Pixel-Inkling v2 — Halo SFT + Offline GRPO + White Circle)",
+            "model": "thinkingmachines/Inkling-2-Mini (Pixel-Inkling v2 — Halo SFT + VLM Self-Refine + Offline GRPO + White Circle)",
             "resolutions": [32, 64],
-            "modes": ["static", "animate", "edit", "sheet4dir", "live-render"],
+            "modes": ["static", "animate", "edit", "refine", "spritesheet", "live-render"],
         }
+
+    @web.post("/refine")
+    def refine(req: RefineRequest) -> dict[str, Any]:
+        return svc.refine_sprite.remote(
+            prompt=req.prompt,
+            draft_code=req.draft_code,
+            width=req.width,
+            transparent=req.transparent,
+            temperature=req.temperature,
+            seed=req.seed,
+        )
 
     @web.post("/generate")
     def generate(req: GenerateRequest) -> dict[str, Any]:
@@ -445,17 +559,17 @@ def fastapi_app():
                 "gif_data_uri": _frames_to_gif_uri(ares.frames, scale=scale) if ares.frames else None,
                 "frames_data_uri": [_img_to_data_uri(f, scale=scale) for f in ares.frames],
             }
-        if req.mode == "sheet4dir":
-            sres = execute_4dir_sheet(code, width=size, height=size)
-            sheet_img = render_4x4_sheet(sres.frames_by_dir, scale=max(2, 128 // size)) if sres.frames_by_dir else None
+        if req.mode in ("sheet4dir", "lpc_rig", "spritesheet"):
+            lres = execute_lpc_rig_script(code)
+            sheet_img = render_4x4_sheet(lres.frames_by_dir, scale=2) if lres.frames_by_dir else None
             return {
-                "ok": sres.ok,
-                "error": sres.error,
+                "ok": lres.ok,
+                "error": lres.error,
                 "sheet_data_uri": _img_to_data_uri(sheet_img, scale=1) if sheet_img else None,
                 "frames_by_dir": {
-                    d: [_img_to_data_uri(f, scale=scale) for f in sres.frames_by_dir[d]]
+                    d: [_img_to_data_uri(f, scale=4) for f in lres.frames_by_dir[d]]
                     for d in DIRECTIONS
-                    if d in sres.frames_by_dir
+                    if d in lres.frames_by_dir
                 },
             }
         res = execute_canvas_script(code, width=size, height=size)

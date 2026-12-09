@@ -153,17 +153,17 @@ class PixelInklingService:
         from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt
         from pixel_inkling.canvas_verifier import verify_canvas_script
 
-        size = 64 if width >= 48 else 32
+        size = 128 if width >= 96 else (64 if width >= 48 else 32)
         gen_text, latency_s = self._run_chat(
             CANVAS_SYSTEM_PROMPT,
             build_canvas_user_prompt(prompt, size, size, transparent),
-            max_new_tokens=2048,
+            max_new_tokens=3072 if size >= 128 else 2048,
             temperature=temperature,
             seed=seed,
         )
         code = extract_python_code(gen_text)
         exec_res, metrics = verify_canvas_script(code, width=size, height=size, transparent=transparent)
-        scale = 256 // size
+        scale = max(2, 256 // size)
         return {
             "ok": exec_res.ok,
             "error": exec_res.error,
@@ -490,7 +490,7 @@ def fastapi_app():
         return {
             "status": "ok",
             "model": "thinkingmachines/Inkling-2-Mini (Pixel-Inkling v2 — Halo SFT + VLM Self-Refine + Offline GRPO + White Circle)",
-            "resolutions": [32, 64],
+            "resolutions": [32, 64, 128],
             "modes": ["static", "animate", "edit", "refine", "spritesheet", "live-render"],
         }
 

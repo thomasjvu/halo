@@ -1,0 +1,54 @@
+---
+license: apache-2.0
+task_categories:
+  - text-generation
+  - image-text-to-text
+language:
+  - en
+tags:
+  - halo-competition
+  - white-circle
+  - pixel-art
+  - inkling-2-mini
+  - multimodal
+  - sft
+  - offline-grpo
+---
+
+# Pixel-Inkling Canvas v1 Dataset
+
+**Created for the White Circle Halo Competition (`ft-inkling` track).**
+
+`thomasjvu/pixel-inkling-canvas-v1` is a verified, zero-leakage multi-resolution (`32×32`, `64×64`, `128×128`) programmatic pixel-art dataset built to post-train `thinkingmachines/Inkling-2-Mini` with **Halo** across 5 studio modes:
+
+1. **Tri-Resolution Static Sprites & 16-bit Landscapes (`32×32`, `64×64`, `128×128`)** — executable `PixelCanvas` Python programs verified in a deterministic AST-sandboxed renderer (`pixel_inkling/canvas.py` + `pixel_inkling/canvas_verifier.py`).
+2. **4-Frame Looping Pixel-Art Animations** — `draw_frame(canvas, frame)` programs verified for inter-frame motion and palette/outline consistency.
+3. **Interactive Natural-Language Sprite Editing** — `(base PixelCanvas script + edit instruction) -> modified script` pairs verified for clean non-destructive pixel delta (`2%–55%`).
+4. **Universal LPC 4-Direction RPG Character Rig + Custom VFX** — `compose_rpg_character(...)` programs referencing open-license Universal LPC 64×64 walk layers (`CC-BY-SA 3.0 / GPL 3.0`, 48 credited pixel artists in `pixel_inkling/LPC_ATTRIBUTION.md`) paired with luminance-preserving 16-bit color-ramp recoloring and non-occluding custom `PixelCanvas` VFX (`<= 4%` body/face occlusion gate).
+5. **Multimodal Visual Self-Refinement (`train_vlm_refine.jsonl`)** — 224 Turn-1 PNG + Turn-1 code -> visual critique + upgraded Turn-2 `PixelCanvas` script pairs for Halo native SFT-VLM training.
+
+## Dataset Breakdown
+
+| Subset | Rows | Resolution(s) | Teacher Service & Model(s) | Verification Gate |
+| --- | ---: | --- | --- | --- |
+| Static Sprites & Landscapes | 1,323 | `32×32`, `64×64` | OpenRouter (`google/gemini-3.8-flash`, `google/gemini-3.7-flash`, `google/gemini-3.6-flash`, `openai/gpt-5.6-luna-pro`) | AST sandbox + pixel craft + palette/outline checks |
+| 4-Frame Animations | 290 | `32×32`, `64×64` | OpenAI (`gpt-5.4-mini`) | 4-frame exec + inter-frame motion ratio |
+| Interactive Sprite Edits | 341 | `32×32`, `64×64` | OpenAI (`gpt-5.4-mini`) | Before/after pixel delta + craft preservation |
+| Flagship Polish Pack (`64×64` + Anim) | 393 | `64×64` | OpenAI (`gpt-6-luna`) | 98.2% pass rate, zero errors |
+| `128×128` Masterpiece Pack (Bosses & Scenes) | 180 | `128×128` | OpenAI (`gpt-6-luna`) | 96.3% pass rate, rich multi-layer craft |
+| 4-Direction RPG Character Rigs + VFX | 167 | `64×64` (4×4 sheet) | OpenAI (`gpt-6-luna`) | Universal LPC layer check + `<= 4%` occlusion gate |
+| **Total Text SFT (`train`)** | **2,694** | `32/64/128` | Multi-teacher verified ensemble | Zero overlap with frozen held-out eval banks |
+| Multimodal VLM Visual Self-Refinement | 224 | `32×32`, `64×64` | OpenAI (`gpt-6-luna`) | Avg craft improved `0.843 -> 0.985` (`10 -> 49` ops) |
+| Frozen Held-Out Eval (`eval`) | 55 + 20 + 20 | `32/64`, `128`, `LPC` | Deterministic prompt banks (disjoint) | Committed in `pixel_inkling/eval_banks/` |
+
+## Third-Party Materials & Attribution
+
+- Base model: `thinkingmachines/Inkling-2-Mini`
+- Character walk-cycle base layers: Universal LPC Spritesheet Character Generator (`CC-BY-SA 3.0` / `GPL 3.0`), full 48-artist credit table included in `pixel_inkling/LPC_ATTRIBUTION.md`.
+- Training framework: White Circle Halo (`whitecircle/halo`).
+
+## Team & Competition
+
+- **Competition:** White Circle Halo Competition
+- **Track:** `ft-inkling` (Best Inkling Post-Training)
+- **Team lead:** `@thomasjvu`

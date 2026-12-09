@@ -15,17 +15,19 @@ import torch
 
 from pixel_inkling.anim_and_edit import (
     ANIM_SYSTEM_PROMPT,
-    EDIT_SYSTEM_PROMPT,
     build_anim_user_prompt,
-    build_edit_user_prompt,
     execute_anim_script,
     save_gif,
-    verify_edit_pair,
 )
 from pixel_inkling.canvas import extract_python_code
 from pixel_inkling.canvas_grpo_sampler import _generate_messages_batch
 from pixel_inkling.codec import render_rgba
 from pixel_inkling.eval_pixel_inkling import CLIPScorer, load_inkling_model
+from pixel_inkling.lpc_rig import (
+    LPC_RIG_SYSTEM_PROMPT,
+    build_lpc_rig_user_prompt,
+    execute_lpc_rig_script,
+)
 from pixel_inkling.spritesheet_4dir import (
     SHEET4DIR_SYSTEM_PROMPT,
     build_4dir_user_prompt,
@@ -138,6 +140,57 @@ def main() -> None:
             "mean_craft": round(float(np.mean(crafts)), 4) if crafts else 0.0,
             "mean_walk_motion": round(float(np.mean(motions)), 4) if motions else 0.0,
             "mean_dir_distinctness": round(float(np.mean(distincts)), 4) if distincts else 0.0,
+            "mean_clip_all": round(float(np.sum(clips) / max(1, len(items))), 4),
+        }
+
+    # 1b. Held-out Universal LPC 4-Direction RPG Character Rig + Custom PixelCanvas VFX
+    eval_lpc_path = args.data_dir / "eval_lpc_rig_prompts.jsonl"
+    if not eval_lpc_path.exists():
+        eval_lpc_path = Path(__file__).resolve().parent / "eval_banks" / "eval_prompts_lpc.jsonl"
+    if eval_lpc_path.exists():
+        items = [json.loads(ln) for ln in eval_lpc_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        msgs_list = [
+            [
+                {"role": "system", "content": LPC_RIG_SYSTEM_PROMPT},
+                {"role": "user", "content": build_lpc_rig_user_prompt(it["prompt"])},
+            ]
+            for it in items
+        ]
+        gens = []
+        for i in range(0, len(msgs_list), args.batch_size):
+            gens.extend(
+                _generate_messages_batch(
+                    model, tokenizer, msgs_list[i : i + args.batch_size],
+                    seed=args.seed + 250 + i, max_new_tokens=2048, temperature=0.5, reasoning_effort="low",
+                )
+            )
+        lpc_dir = args.output_dir / "sheets_lpc"
+        lpc_dir.mkdir(exist_ok=True)
+        ok_n, vfx_list, clips = 0, [], []
+        rows_out = []
+        for it, gtxt in zip(items, gens, strict=True):
+            code = extract_python_code(gtxt)
+            lres = execute_lpc_rig_script(code)
+            cval = 0.0
+            if lres.ok and lres.frames_by_dir:
+                ok_n += 1
+                vfx_list.append(lres.vfx_ops)
+                front = np.asarray(lres.frames_by_dir["down"][0], dtype=np.uint8)
+                cval = scorer.score(
+                    render_rgba(front, scale=4, background=(128, 128, 128)),
+                    f"16-bit pixel art RPG character sprite: {it['prompt']}",
+                )
+                clips.append(cval)
+                render_4x4_sheet(lres.frames_by_dir, scale=2).save(lpc_dir / f"{it['id']}.png")
+            rows_out.append({
+                "id": it["id"], "prompt": it["prompt"], "ok": lres.ok, "error": lres.error,
+                "vfx_ops": lres.vfx_ops, "clip": round(cval, 4), "code": code,
+            })
+        (args.output_dir / "eval_lpc_rig.jsonl").write_text("\n".join(json.dumps(r) for r in rows_out) + "\n", encoding="utf-8")
+        summary["lpc_rig"] = {
+            "n": len(items),
+            "exec_ok_rate": round(ok_n / max(1, len(items)), 4),
+            "mean_vfx_ops": round(float(np.mean(vfx_list)), 2) if vfx_list else 0.0,
             "mean_clip_all": round(float(np.sum(clips) / max(1, len(items))), 4),
         }
 

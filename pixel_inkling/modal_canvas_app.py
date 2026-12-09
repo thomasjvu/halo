@@ -1043,3 +1043,45 @@ def train_offline_grpo(
     ]
     _run(cmd)
     volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    cpu=4,
+    memory=8192,
+    timeout=15 * 60,
+)
+def run_cpu_tests() -> None:
+    _run(["pytest", "-q", "pixel_inkling/tests"])
+    _run(["ruff", "check", "pixel_inkling"])
+
+
+@app.function(
+    image=gpu_image,
+    cpu=8,
+    memory=32768,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=3600,
+)
+def upload_hf_model(
+    local_dir: str = "/mnt/halo/checkpoints/pixel-inkling-v2-final",
+    repo_id: str = "thomasjvu/pixel-inkling-v2-mini",
+    readme_path: str = "/workspace/pixel_inkling/MODEL_CARD.md",
+    private: bool = True,
+) -> None:
+    import shutil
+    from huggingface_hub import HfApi
+
+    api = HfApi()
+    api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+    src = Path(local_dir)
+    if Path(readme_path).exists():
+        shutil.copy2(readme_path, src / "README.md")
+    api.upload_folder(
+        folder_path=str(src),
+        repo_id=repo_id,
+        repo_type="model",
+        commit_message="Upload Pixel-Inkling-2-Mini post-trained checkpoint (Halo SFT + VLM + Offline GRPO)",
+    )
+    print(f"Uploaded {local_dir} -> https://huggingface.co/{repo_id} (private={private})", flush=True)

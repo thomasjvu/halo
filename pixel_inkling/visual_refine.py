@@ -28,7 +28,6 @@ from PIL import Image
 from pixel_inkling.canvas import extract_python_code
 from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT
 from pixel_inkling.canvas_verifier import verify_canvas_script
-from pixel_inkling.codec import render_rgba
 
 VISUAL_REFINE_SYSTEM_PROMPT = CANVAS_SYSTEM_PROMPT + """
 

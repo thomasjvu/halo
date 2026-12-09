@@ -978,8 +978,9 @@ def sample_offline_grpo(
     adapter_path: str = "",
     train_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft.jsonl",
     output_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl",
-    num_prompts: int = 180,
+    num_prompts: int = 96,
     group_size: int = 6,
+    prompts_per_batch: int = 2,
     whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
     whitecircle_weight: float = 0.25,
 ) -> None:
@@ -998,6 +999,8 @@ def sample_offline_grpo(
         str(num_prompts),
         "--group_size",
         str(group_size),
+        "--prompts_per_batch",
+        str(prompts_per_batch),
         "--whitecircle_weight",
         str(whitecircle_weight),
     ]

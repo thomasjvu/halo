@@ -224,9 +224,9 @@ def main() -> None:
     parser.add_argument("--adapter", type=str, default="")
     parser.add_argument("--train_jsonl", type=Path, required=True)
     parser.add_argument("--output_jsonl", type=Path, required=True)
-    parser.add_argument("--num_prompts", type=int, default=200)
+    parser.add_argument("--num_prompts", type=int, default=96)
     parser.add_argument("--group_size", type=int, default=6)
-    parser.add_argument("--prompts_per_batch", type=int, default=4)
+    parser.add_argument("--prompts_per_batch", type=int, default=2)
     parser.add_argument("--temperature", type=float, default=0.85)
     parser.add_argument("--max_new_tokens", type=int, default=2048)
     parser.add_argument("--reasoning_effort", type=str, default="low")
@@ -264,15 +264,36 @@ def main() -> None:
             for _ in range(args.group_size):
                 expanded_msgs.append(pmsgs)
 
-        gen_texts = _generate_messages_batch(
-            model=model,
-            tokenizer=tokenizer,
-            prompt_msgs_list=expanded_msgs,
-            seed=args.seed + batch_start * 100,
-            max_new_tokens=args.max_new_tokens,
-            temperature=args.temperature,
-            reasoning_effort=args.reasoning_effort,
+        batch_max_tokens = (
+            max(args.max_new_tokens, 2800) if any(int(r.get("width", 64)) >= 128 for r in batch_rows) else args.max_new_tokens
         )
+        try:
+            gen_texts = _generate_messages_batch(
+                model=model,
+                tokenizer=tokenizer,
+                prompt_msgs_list=expanded_msgs,
+                seed=args.seed + batch_start * 100,
+                max_new_tokens=batch_max_tokens,
+                temperature=args.temperature,
+                reasoning_effort=args.reasoning_effort,
+            )
+        except torch.cuda.OutOfMemoryError:
+            torch.cuda.empty_cache()
+            gen_texts = []
+            for p_idx, pmsgs in enumerate(prompt_msgs_batch):
+                row_tokens = max(args.max_new_tokens, 2800) if int(batch_rows[p_idx].get("width", 64)) >= 128 else args.max_new_tokens
+                sub = _generate_messages_batch(
+                    model=model,
+                    tokenizer=tokenizer,
+                    prompt_msgs_list=[pmsgs] * args.group_size,
+                    seed=args.seed + (batch_start + p_idx) * 100,
+                    max_new_tokens=row_tokens,
+                    temperature=args.temperature,
+                    reasoning_effort=args.reasoning_effort,
+                )
+                gen_texts.extend(sub)
+                torch.cuda.empty_cache()
+        torch.cuda.empty_cache()
 
         for p_idx, row in enumerate(batch_rows):
             group_texts = gen_texts[p_idx * args.group_size : (p_idx + 1) * args.group_size]
@@ -289,7 +310,7 @@ def main() -> None:
             raw_groups.append({"row": row, "prompt": pmsgs, "items": items})
 
         done = min(batch_start + ppb, len(selected))
-        if done % 20 == 0 or done == len(selected):
+        if done % 12 == 0 or done == len(selected):
             print(
                 f"[gen {done}/{len(selected)}] exec_ok={exec_ok_total}/{total_rollouts} "
                 f"mean_clip={np.mean(clip_vals) if clip_vals else 0.0:.4f}",

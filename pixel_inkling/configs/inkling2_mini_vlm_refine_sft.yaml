@@ -1,0 +1,51 @@
+# Stage 1B: Multimodal Visual Self-Refinement LoRA SFT on thinkingmachines/Inkling-2-Mini (1x B200)
+# Uses Halo's native SFT-VLM pipeline (packing: false) so Inkling-2-Mini inspects its own Turn-1
+# rendered pixel-art PNG via its native vision tower and rewrites the PixelCanvas script to upgrade it.
+
+# --- Model ---
+model_name_or_path: /mnt/halo/checkpoints/inkling2-mini-canvas-sft-merged
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+# --- LoRA ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset (Halo SFT-VLM format with embedded {"type": "image", "path": "..."}) ---
+dataset:
+- /mnt/halo/data/pixel_canvas_v1/train_vlm_refine.jsonl
+conversation_field: messages
+assistant_message_template: "<|message_model|>"
+test_size: 0.05
+dataset_num_proc: 4
+
+# --- Sequence (VLM path requires packing: false) ---
+packing: false
+max_length: 6144
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 4
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Optimizer & LR ---
+learning_rate: 8.0e-05
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 5
+num_train_epochs: 2.0
+seed: 42
+
+# --- Checkpointing & Logging ---
+output_dir: /mnt/halo/checkpoints/inkling2-mini-vlm-refine-sft
+save_strategy: steps
+save_steps: 50
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+logging_steps: 1
+report_to: none

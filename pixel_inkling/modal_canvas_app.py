@@ -241,6 +241,118 @@ def synthesize_4dir(
 
 @app.function(
     image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
+    timeout=2 * 3600,
+)
+def synthesize_visual_refine(
+    source_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl",
+    model: str = "gpt-5.4-mini",
+    n_items: int = 260,
+    concurrency: int = 20,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.visual_refine",
+        "--source_jsonl",
+        source_jsonl,
+        "--output_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--model",
+        model,
+        "--n_items",
+        str(n_items),
+        "--concurrency",
+        str(concurrency),
+    ]
+    try:
+        _run(cmd)
+    finally:
+        volume.commit()
+
+
+@app.function(
+    image=modal.Image.debian_slim(python_version="3.12").apt_install("git").pip_install("pillow"),
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    timeout=1800,
+)
+def setup_lpc_assets() -> dict:
+    """Shallow-clone Universal LPC open-license spritesheet library onto /mnt/halo/assets/lpc and index walk layers."""
+    from pathlib import Path
+    import subprocess
+
+    lpc_root = Path("/mnt/halo/assets/lpc")
+    lpc_root.parent.mkdir(parents=True, exist_ok=True)
+    if not (lpc_root / "spritesheets").exists():
+        subprocess.run(
+            [
+                "git",
+                "clone",
+                "--depth",
+                "1",
+                "https://github.com/LiberatedPixelCup/Universal-LPC-Spritesheet-Character-Generator.git",
+                str(lpc_root),
+            ],
+            check=True,
+        )
+
+    # Index every sheet_definition JSON that provides a walk animation
+    defs_dir = lpc_root / "sheet_definitions"
+    catalog: dict[str, list[dict]] = {}
+    for jf in sorted(defs_dir.rglob("*.json")):
+        try:
+            d = json.loads(jf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(d, dict) or "layer_1" not in d:
+            continue
+        anims = d.get("animations", [])
+        if "walk" not in anims:
+            continue
+        type_name = str(d.get("type_name") or jf.parent.name)
+        variants = d.get("variants", [])
+        if not variants:
+            continue
+        # Verify at least one body type path exists on disk
+        layer1 = d.get("layer_1", {})
+        sample_rel = None
+        for btype in ("female", "male", "teen", "muscular"):
+            if btype in layer1:
+                sample_rel = layer1[btype]
+                break
+        if not sample_rel:
+            continue
+        catalog.setdefault(type_name, []).append(
+            {
+                "id": jf.stem,
+                "name": d.get("name", jf.stem),
+                "type_name": type_name,
+                "def_path": str(jf.relative_to(lpc_root)),
+                "variants": variants[:16],
+                "zpos": int(layer1.get("zPos", 50)),
+                "credits": d.get("credits", [])[:3],
+            }
+        )
+
+    out_path = lpc_root / "lpc_catalog_summary.json"
+    out_path.write_text(json.dumps(catalog, indent=2), encoding="utf-8")
+    volume.commit()
+    summary = {k: len(v) for k, v in sorted(catalog.items())}
+    print("Indexed Universal LPC walk categories:", json.dumps(summary, indent=2), flush=True)
+    return summary
+
+
+@app.function(
+    image=cpu_image,
     cpu=2,
     memory=4096,
     volumes={"/mnt/halo": volume},
@@ -248,7 +360,7 @@ def synthesize_4dir(
     timeout=1800,
 )
 def merge_unified_dataset(push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1", private: bool = True) -> dict:
-    """Combine static + 4-frame animation + sprite-edit + 4-dir anime sheet JSONLs into one unified Halo SFT corpus."""
+    """Combine static + 4-frame animation + sprite-edit + LPC character rig JSONLs into one unified Halo SFT corpus."""
     import random
     from datasets import Dataset, DatasetDict
 
@@ -257,7 +369,7 @@ def merge_unified_dataset(push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1"
         ("static", base / "train_sft.jsonl"),
         ("animate", base / "train_anim.jsonl"),
         ("edit", base / "train_edit.jsonl"),
-        ("sheet4dir", base / "train_4dir.jsonl"),
+        ("lpc_rig", base / "train_lpc_rig.jsonl"),
     ]
     unified: list[dict] = []
     counts: dict[str, int] = {}
@@ -452,6 +564,75 @@ def train_sft(
         f"--learning_rate={learning_rate}",
         "--report_to=none",
     ]
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=2 * 3600,
+)
+def train_vlm_refine_sft(
+    model_path: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft-merged",
+    dataset_path: str = "/mnt/halo/data/pixel_canvas_v1/train_vlm_refine.jsonl",
+    output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-vlm-refine-sft",
+    num_train_epochs: float = 2.0,
+    learning_rate: float = 8.0e-5,
+) -> None:
+    _ensure_dirs()
+    src_cfg = Path("/workspace/pixel_inkling/configs/inkling2_mini_vlm_refine_sft.yaml").read_text(encoding="utf-8")
+    run_cfg = Path("/mnt/halo/tmp/run_vlm_refine_sft.yaml")
+    run_cfg.write_text(
+        src_cfg.replace("/mnt/halo/data/pixel_canvas_v1/train_vlm_refine.jsonl", dataset_path),
+        encoding="utf-8",
+    )
+    cmd = [
+        "python",
+        "scripts/training/sft.py",
+        str(run_cfg),
+        f"--model_name_or_path={model_path}",
+        f"--output_dir={output_dir}",
+        f"--num_train_epochs={num_train_epochs}",
+        f"--learning_rate={learning_rate}",
+        "--report_to=none",
+    ]
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=2 * 3600,
+)
+def eval_visual_refine(
+    run_name: str = "canvas_sft_vref",
+    turn1_run_name: str = "canvas_sft",
+    model: str = "thinkingmachines/Inkling-2-Mini",
+    adapter: str = "",
+    max_items: int = 55,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.eval_visual_refine",
+        "--model",
+        model,
+        "--turn1_eval_dir",
+        f"/mnt/halo/evals/{turn1_run_name}",
+        "--output_dir",
+        f"/mnt/halo/evals/{run_name}",
+        "--max_items",
+        str(max_items),
+    ]
+    if adapter:
+        cmd.extend(["--adapter", adapter])
     _run(cmd)
     volume.commit()
 

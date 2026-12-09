@@ -56,7 +56,7 @@ serve_image = (
 )
 
 
-def _img_to_data_uri(img: Image.Image, scale: int = 1) -> str:
+def _img_to_data_uri(img: Any, scale: int = 1) -> str:
     from PIL import Image as PILImage
 
     if scale > 1:
@@ -66,7 +66,7 @@ def _img_to_data_uri(img: Image.Image, scale: int = 1) -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _frames_to_gif_uri(frames: list[Image.Image], scale: int = 6, duration_ms: int = 180) -> str:
+def _frames_to_gif_uri(frames: list[Any], scale: int = 6, duration_ms: int = 180) -> str:
     from PIL import Image as PILImage
 
     upscaled = [

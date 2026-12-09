@@ -21,7 +21,10 @@ import time
 from typing import Any
 
 import modal
-from PIL import Image
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 APP_NAME = "pixel-inkling-studio-api"
 VOLUME_NAME = "pixel-inkling-runs"
@@ -56,16 +59,20 @@ serve_image = (
 
 
 def _img_to_data_uri(img: Image.Image, scale: int = 1) -> str:
+    from PIL import Image as PILImage
+
     if scale > 1:
-        img = img.resize((img.width * scale, img.height * scale), resample=Image.Resampling.NEAREST)
+        img = img.resize((img.width * scale, img.height * scale), resample=PILImage.Resampling.NEAREST)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def _frames_to_gif_uri(frames: list[Image.Image], scale: int = 6, duration_ms: int = 180) -> str:
+    from PIL import Image as PILImage
+
     upscaled = [
-        f.resize((f.width * scale, f.height * scale), resample=Image.Resampling.NEAREST).convert("RGBA")
+        f.resize((f.width * scale, f.height * scale), resample=PILImage.Resampling.NEAREST).convert("RGBA")
         for f in frames
     ]
     buf = io.BytesIO()

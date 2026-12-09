@@ -250,6 +250,51 @@ def synthesize_4dir(
     ],
     timeout=2 * 3600,
 )
+def synthesize_luna_polish(
+    model: str = "gpt-6-luna",
+    n_64_sprites: int = 140,
+    n_64_landscapes: int = 120,
+    n_anim_32: int = 80,
+    n_anim_64: int = 60,
+    concurrency: int = 20,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.luna_polish_synth",
+        "--output_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--model",
+        model,
+        "--n_64_sprites",
+        str(n_64_sprites),
+        "--n_64_landscapes",
+        str(n_64_landscapes),
+        "--n_anim_32",
+        str(n_anim_32),
+        "--n_anim_64",
+        str(n_anim_64),
+        "--concurrency",
+        str(concurrency),
+    ]
+    try:
+        _run(cmd)
+    finally:
+        volume.commit()
+
+
+@app.function(
+    image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
+    timeout=2 * 3600,
+)
 def synthesize_lpc_rig(
     model: str = "gpt-6-luna",
     n_train: int = 220,
@@ -412,6 +457,7 @@ def merge_unified_dataset(push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1"
         ("animate", base / "train_anim.jsonl"),
         ("edit", base / "train_edit.jsonl"),
         ("lpc_rig", base / "train_lpc_rig.jsonl"),
+        ("luna_polish", base / "train_luna_polish.jsonl"),
     ]
     unified: list[dict] = []
     counts: dict[str, int] = {}

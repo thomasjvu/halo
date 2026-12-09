@@ -218,7 +218,7 @@ def main() -> None:
     parser.add_argument("--reasoning_effort", type=str, default="low")
     parser.add_argument("--whitecircle_config", type=Path, default=None)
     parser.add_argument("--whitecircle_weight", type=float, default=0.25)
-    parser.add_argument("--whitecircle_concurrency", type=int, default=10)
+    parser.add_argument("--whitecircle_concurrency", type=int, default=3)
     parser.add_argument("--seed", type=int, default=200)
     args = parser.parse_args()
 

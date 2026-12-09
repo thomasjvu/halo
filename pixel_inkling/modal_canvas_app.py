@@ -565,7 +565,7 @@ def setup_whitecircle_policies(
 def score_eval_whitecircle(
     run_name: str = "canvas_base",
     whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
-    max_concurrency: int = 10,
+    max_concurrency: int = 3,
 ) -> dict:
     """Score a completed eval run's generations.jsonl via Halo's native WhiteCircleScorer."""
     from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt

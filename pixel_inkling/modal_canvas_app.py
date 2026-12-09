@@ -486,8 +486,18 @@ def merge_unified_dataset(push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1"
     random.Random(42).shuffle(unified)
     out_path = base / "train_unified_sft.jsonl"
     out_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in unified) + "\n", encoding="utf-8")
+
+    # Also build Stage-1B Luna+LPC Polish mix (all Luna polish + all LPC rig + replay of static/edit)
+    luna_rows = [r for r in unified if "luna" in str(r.get("teacher_model", "")) or r.get("task") == "lpc_rig"]
+    replay_pool = [r for r in unified if r.get("task") in ("static", "edit") and "luna" not in str(r.get("teacher_model", ""))]
+    random.Random(77).shuffle(replay_pool)
+    polish_mix = luna_rows + replay_pool[:180]
+    random.Random(77).shuffle(polish_mix)
+    (base / "train_luna_lpc_polish.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in polish_mix) + "\n", encoding="utf-8"
+    )
     volume.commit()
-    print(f"Unified SFT dataset: {len(unified)} rows -> {counts}", flush=True)
+    print(f"Unified SFT dataset: {len(unified)} rows -> {counts} | Stage-1B polish mix: {len(polish_mix)} rows", flush=True)
 
     if push_to_hub and unified:
         train_ds = Dataset.from_list(unified)
@@ -633,6 +643,7 @@ def eval_studio_modes(
 def train_sft(
     dataset_path: str = "/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl",
     output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft",
+    model_path: str = "thinkingmachines/Inkling-2-Mini",
     num_train_epochs: float = 3.0,
     learning_rate: float = 1.5e-4,
 ) -> None:
@@ -647,6 +658,7 @@ def train_sft(
         "python",
         "scripts/training/sft.py",
         str(run_cfg),
+        f"--model_name_or_path={model_path}",
         f"--output_dir={output_dir}",
         f"--num_train_epochs={num_train_epochs}",
         f"--learning_rate={learning_rate}",
@@ -742,11 +754,20 @@ def merge_lora(
     from transformers import AutoModelForImageTextToText, AutoTokenizer
 
     _ensure_dirs()
+    ap = Path(adapter_path)
+    if not (ap / "adapter_config.json").exists():
+        ckpts = sorted(
+            [p for p in ap.glob("checkpoint-*") if (p / "adapter_config.json").exists()],
+            key=lambda p: int(p.name.split("-")[-1]),
+        )
+        if ckpts:
+            ap = ckpts[-1]
+            print(f"Resolved latest LoRA checkpoint: {ap}", flush=True)
     tok = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True)
     model = AutoModelForImageTextToText.from_pretrained(
         base_model, dtype=torch.bfloat16, device_map="auto", trust_remote_code=True
     )
-    merged = PeftModel.from_pretrained(model, adapter_path).merge_and_unload()
+    merged = PeftModel.from_pretrained(model, str(ap)).merge_and_unload()
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     merged.save_pretrained(out, safe_serialization=True)

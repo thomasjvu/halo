@@ -434,9 +434,8 @@ class PixelInklingService:
 @app.function(image=cpu_web_image, volumes={"/mnt/halo": volume})
 @modal.asgi_app()
 def fastapi_app():
-    from fastapi import FastAPI
+    from fastapi import Body, FastAPI
     from fastapi.middleware.cors import CORSMiddleware
-    from pydantic import BaseModel, Field
 
     from pixel_inkling.anim_and_edit import execute_anim_script
     from pixel_inkling.canvas import execute_canvas_script, extract_python_code
@@ -452,48 +451,6 @@ def fastapi_app():
         allow_headers=["*"],
     )
 
-    class GenerateRequest(BaseModel):
-        prompt: str = Field(..., min_length=2, max_length=400)
-        width: int = Field(default=32)
-        transparent: bool = Field(default=True)
-        temperature: float = Field(default=0.6, ge=0.0, le=1.2)
-        seed: int = Field(default=42)
-
-    class AnimateRequest(BaseModel):
-        prompt: str = Field(..., min_length=2, max_length=400)
-        width: int = Field(default=32)
-        temperature: float = Field(default=0.6, ge=0.0, le=1.2)
-        seed: int = Field(default=42)
-        duration_ms: int = Field(default=180, ge=60, le=800)
-
-    class EditRequest(BaseModel):
-        base_code: str = Field(..., min_length=10, max_length=20000)
-        instruction: str = Field(..., min_length=2, max_length=400)
-        width: int = Field(default=32)
-        transparent: bool = Field(default=True)
-        temperature: float = Field(default=0.5, ge=0.0, le=1.2)
-        seed: int = Field(default=42)
-
-    class SheetRequest(BaseModel):
-        prompt: str = Field(..., min_length=2, max_length=400)
-        width: int = Field(default=32)
-        temperature: float = Field(default=0.6, ge=0.0, le=1.2)
-        seed: int = Field(default=42)
-        duration_ms: int = Field(default=160, ge=60, le=600)
-
-    class RenderRequest(BaseModel):
-        code: str = Field(..., min_length=5, max_length=20000)
-        mode: str = Field(default="static")  # static | animate | sheet4dir
-        width: int = Field(default=32)
-
-    class RefineRequest(BaseModel):
-        prompt: str = Field(..., min_length=2, max_length=400)
-        draft_code: str = Field(..., min_length=10, max_length=20000)
-        width: int = Field(default=32)
-        transparent: bool = Field(default=True)
-        temperature: float = Field(default=0.5, ge=0.0, le=1.2)
-        seed: int = Field(default=42)
-
     svc = PixelInklingService()
 
     @web.get("/health")
@@ -505,64 +462,66 @@ def fastapi_app():
             "modes": ["static", "animate", "edit", "refine", "spritesheet", "live-render"],
         }
 
-    @web.post("/refine")
-    def refine(req: RefineRequest) -> dict[str, Any]:
-        return svc.refine_sprite.remote(
-            prompt=req.prompt,
-            draft_code=req.draft_code,
-            width=req.width,
-            transparent=req.transparent,
-            temperature=req.temperature,
-            seed=req.seed,
-        )
-
     @web.post("/generate")
-    def generate(req: GenerateRequest) -> dict[str, Any]:
+    def generate(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
         return svc.generate_sprite.remote(
-            prompt=req.prompt,
-            width=req.width,
-            transparent=req.transparent,
-            temperature=req.temperature,
-            seed=req.seed,
+            prompt=str(req.get("prompt", "")),
+            width=int(req.get("width", 32)),
+            transparent=bool(req.get("transparent", True)),
+            temperature=float(req.get("temperature", 0.6)),
+            seed=int(req.get("seed", 42)),
         )
 
     @web.post("/animate")
-    def animate(req: AnimateRequest) -> dict[str, Any]:
+    def animate(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
         return svc.animate_sprite.remote(
-            prompt=req.prompt,
-            width=req.width,
-            temperature=req.temperature,
-            seed=req.seed,
-            duration_ms=req.duration_ms,
+            prompt=str(req.get("prompt", "")),
+            width=int(req.get("width", 32)),
+            temperature=float(req.get("temperature", 0.6)),
+            seed=int(req.get("seed", 42)),
+            duration_ms=int(req.get("duration_ms", 180)),
         )
 
     @web.post("/edit")
-    def edit(req: EditRequest) -> dict[str, Any]:
+    def edit(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
         return svc.edit_sprite.remote(
-            base_code=req.base_code,
-            instruction=req.instruction,
-            width=req.width,
-            transparent=req.transparent,
-            temperature=req.temperature,
-            seed=req.seed,
+            base_code=str(req.get("base_code", "")),
+            instruction=str(req.get("instruction", "")),
+            width=int(req.get("width", 32)),
+            transparent=bool(req.get("transparent", True)),
+            temperature=float(req.get("temperature", 0.5)),
+            seed=int(req.get("seed", 42)),
         )
 
     @web.post("/spritesheet")
-    def spritesheet(req: SheetRequest) -> dict[str, Any]:
+    def spritesheet(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
         return svc.generate_spritesheet.remote(
-            prompt=req.prompt,
-            width=req.width,
-            temperature=req.temperature,
-            seed=req.seed,
-            duration_ms=req.duration_ms,
+            prompt=str(req.get("prompt", "")),
+            width=int(req.get("width", 64)),
+            temperature=float(req.get("temperature", 0.6)),
+            seed=int(req.get("seed", 42)),
+            duration_ms=int(req.get("duration_ms", 150)),
+        )
+
+    @web.post("/refine")
+    def refine(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        return svc.refine_sprite.remote(
+            prompt=str(req.get("prompt", "")),
+            draft_code=str(req.get("draft_code", "")),
+            width=int(req.get("width", 32)),
+            transparent=bool(req.get("transparent", True)),
+            temperature=float(req.get("temperature", 0.5)),
+            seed=int(req.get("seed", 42)),
         )
 
     @web.post("/render")
-    def live_render(req: RenderRequest) -> dict[str, Any]:
-        size = 64 if req.width >= 48 else 32
-        scale = 256 // size
-        code = extract_python_code(req.code)
-        if req.mode == "animate":
+    def live_render(req: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        width = int(req.get("width", 32))
+        mode = str(req.get("mode", "static"))
+        size = 128 if width >= 96 else (64 if width >= 48 else 32)
+        scale = max(2, 256 // size)
+        code = extract_python_code(str(req.get("code", "")))
+        if mode == "animate":
             ares = execute_anim_script(code, width=size, height=size)
             return {
                 "ok": ares.ok,
@@ -570,7 +529,7 @@ def fastapi_app():
                 "gif_data_uri": _frames_to_gif_uri(ares.frames, scale=scale) if ares.frames else None,
                 "frames_data_uri": [_img_to_data_uri(f, scale=scale) for f in ares.frames],
             }
-        if req.mode in ("sheet4dir", "lpc_rig", "spritesheet"):
+        if mode in ("sheet4dir", "lpc_rig", "spritesheet"):
             lres = execute_lpc_rig_script(code)
             sheet_img = render_4x4_sheet(lres.frames_by_dir, scale=2) if lres.frames_by_dir else None
             return {

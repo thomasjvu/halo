@@ -202,6 +202,45 @@ def synthesize_edits(
 
 @app.function(
     image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
+    timeout=2 * 3600,
+)
+def synthesize_4dir(
+    model: str = "gpt-5.4-mini",
+    n_32: int = 180,
+    n_64: int = 120,
+    concurrency: int = 24,
+) -> None:
+    _ensure_dirs()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.spritesheet_4dir",
+        "--output_dir",
+        "/mnt/halo/data/pixel_canvas_v1",
+        "--model",
+        model,
+        "--n_32",
+        str(n_32),
+        "--n_64",
+        str(n_64),
+        "--concurrency",
+        str(concurrency),
+    ]
+    try:
+        _run(cmd)
+    finally:
+        volume.commit()
+
+
+@app.function(
+    image=cpu_image,
     cpu=2,
     memory=4096,
     volumes={"/mnt/halo": volume},
@@ -209,12 +248,17 @@ def synthesize_edits(
     timeout=1800,
 )
 def merge_unified_dataset(push_to_hub: str = "thomasjvu/pixel-inkling-canvas-v1", private: bool = True) -> dict:
-    """Combine static + 4-frame animation + sprite-edit JSONLs into one unified Halo SFT corpus."""
+    """Combine static + 4-frame animation + sprite-edit + 4-dir anime sheet JSONLs into one unified Halo SFT corpus."""
     import random
     from datasets import Dataset, DatasetDict
 
     base = Path("/mnt/halo/data/pixel_canvas_v1")
-    files = [("static", base / "train_sft.jsonl"), ("animate", base / "train_anim.jsonl"), ("edit", base / "train_edit.jsonl")]
+    files = [
+        ("static", base / "train_sft.jsonl"),
+        ("animate", base / "train_anim.jsonl"),
+        ("edit", base / "train_edit.jsonl"),
+        ("sheet4dir", base / "train_4dir.jsonl"),
+    ]
     unified: list[dict] = []
     counts: dict[str, int] = {}
     for label, path in files:
@@ -411,17 +455,152 @@ def merge_lora(
 
 @app.function(
     image=gpu_image,
+    cpu=2,
+    memory=4096,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("whitecircle-secret")],
+    timeout=600,
+)
+def setup_whitecircle_policies(
+    policies_path: str = "/workspace/pixel_inkling/whitecircle_policies.json",
+    output_json: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
+    region: str = "us",
+) -> dict:
+    """Create/sync Pixel-Inkling White Circle policies via Halo's native tool and save resolved IDs."""
+    import os
+    import yaml
+
+    _ensure_dirs()
+    env_id = os.environ["WHITECIRCLE_ENVIRONMENT_ID"]
+    cmd = [
+        "python",
+        "scripts/before_training/create_whitecircle_policies.py",
+        "--environment-id",
+        env_id,
+        "--policies",
+        policies_path,
+        "--region",
+        region,
+    ]
+    print(f"+ {' '.join(cmd)}", flush=True)
+    proc = subprocess.run(cmd, cwd="/workspace", capture_output=True, text=True, check=False)
+    print(proc.stdout, flush=True)
+    if proc.returncode != 0:
+        print(proc.stderr, flush=True)
+        raise RuntimeError(f"create_whitecircle_policies failed ({proc.returncode})")
+
+    # Parse the YAML `rewards:` block printed by Halo's create-whitecircle-policies tool
+    yaml_start = proc.stdout.find("rewards:")
+    if yaml_start < 0:
+        raise RuntimeError(f"Could not find 'rewards:' YAML block in output:\n{proc.stdout}")
+    parsed = yaml.safe_load(proc.stdout[yaml_start:])
+    terms: dict[str, dict] = {}
+    for entry in parsed.get("rewards", []):
+        name = entry["name"]
+        terms[name] = {
+            "policies": list(entry.get("policies", [])),
+            "checklist": list(entry.get("checklist", [])),
+        }
+
+    resolved = {
+        "environment_id": env_id,
+        "region": region,
+        "weights": {"code_safety": 0.25, "pixel_craft": 0.50, "studio_modes": 0.25},
+        "terms": terms,
+        "halo_rewards_yaml": proc.stdout[yaml_start:].strip(),
+    }
+    out_p = Path(output_json)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(resolved, indent=2), encoding="utf-8")
+    volume.commit()
+    print(f"Saved resolved White Circle policy config to {output_json}", flush=True)
+    return resolved
+
+
+@app.function(
+    image=gpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("whitecircle-secret")],
+    timeout=1800,
+)
+def score_eval_whitecircle(
+    run_name: str = "canvas_base",
+    whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
+    max_concurrency: int = 10,
+) -> dict:
+    """Score a completed eval run's generations.jsonl via Halo's native WhiteCircleScorer."""
+    from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt
+    from pixel_inkling.whitecircle_scorer import score_conversations_sync
+
+    eval_dir = Path(f"/mnt/halo/evals/{run_name}")
+    gen_path = eval_dir / "generations.jsonl"
+    if not gen_path.exists():
+        raise FileNotFoundError(f"Missing {gen_path}")
+
+    rows = [json.loads(ln) for ln in gen_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    convs = []
+    for r in rows:
+        pmsgs = [
+            {"role": "system", "content": CANVAS_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": build_canvas_user_prompt(
+                    r["prompt"], int(r["width"]), int(r["height"]), bool(r.get("transparent", True))
+                ),
+            },
+        ]
+        convs.append((pmsgs, r.get("generated_text", "")))
+
+    results, summary = score_conversations_sync(
+        convs,
+        Path(whitecircle_config),
+        max_concurrency=max_concurrency,
+    )
+    out_details = eval_dir / "whitecircle_details.jsonl"
+    with out_details.open("w", encoding="utf-8") as f:
+        for r, wres in zip(rows, results, strict=True):
+            f.write(
+                json.dumps(
+                    {
+                        "id": r.get("id"),
+                        "seed": r.get("seed"),
+                        "category": r.get("category"),
+                        "combined_score": wres.combined_score,
+                        "term_scores": wres.term_scores,
+                        "flagged_terms": wres.flagged_terms,
+                        "details": wres.details,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    summary_path = eval_dir / "whitecircle_summary.json"
+    summary_path.write_text(json.dumps({"run_name": run_name, **summary}, indent=2), encoding="utf-8")
+    volume.commit()
+    print(f"White Circle eval summary ({run_name}): {json.dumps(summary, indent=2)}", flush=True)
+    return summary
+
+
+@app.function(
+    image=gpu_image,
     gpu="B200",
     volumes={"/mnt/halo": volume},
-    secrets=[modal.Secret.from_name("huggingface-secret")],
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("whitecircle-secret"),
+    ],
     timeout=4 * 3600,
 )
 def sample_offline_grpo(
     adapter_path: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-sft",
-    train_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_sft.jsonl",
+    train_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft.jsonl",
     output_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl",
     num_prompts: int = 200,
     group_size: int = 6,
+    whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
+    whitecircle_weight: float = 0.25,
 ) -> None:
     _ensure_dirs()
     cmd = [
@@ -440,7 +619,11 @@ def sample_offline_grpo(
         str(num_prompts),
         "--group_size",
         str(group_size),
+        "--whitecircle_weight",
+        str(whitecircle_weight),
     ]
+    if whitecircle_config:
+        cmd.extend(["--whitecircle_config", whitecircle_config])
     _run(cmd)
     volume.commit()
 

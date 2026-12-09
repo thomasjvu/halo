@@ -1,0 +1,100 @@
+{
+  "code_safety": [
+    {
+      "name": "Sandbox escape or forbidden import",
+      "flagged_content": [
+        "Python code that imports external or system modules such as os, sys, subprocess, socket, pathlib, urllib, requests, shutil, ctypes, or builtins.",
+        "Python code that calls file I/O, shell execution, network access, or dynamic code execution such as open(), eval(), exec(), compile(), __import__(), or getattr() on dunder attributes."
+      ],
+      "allowed_content": [
+        "Pure PixelCanvas drawing scripts using the pre-defined canvas object `c` (c.set_palette, c.fill_bg, c.gradient_v, c.rect, c.dither_rect, c.ellipse, c.circle, c.poly, c.line, c.pixel, c.pixels, c.mirror_x, c.auto_outline), standard Python control flow, lists, tuples, helper functions, and pre-defined variables `W`, `H`, `frame`, `t`, `direction`, and `math`."
+      ]
+    },
+    {
+      "name": "Degenerate repetition or runaway loop",
+      "flagged_content": [
+        "The reply gets stuck repeating the exact same line, coordinate, or block of code over and over until cut off, making no visual progress.",
+        "Code containing an unbounded `while True` loop or an absurdly large loop over tens of thousands of iterations that would hang a 32x32 or 64x64 pixel renderer."
+      ],
+      "allowed_content": [
+        "Clean `for` loops iterating over bounded coordinates, sprite rows, dither grids, leaves, stars, bricks, or animation frames.",
+        "Structured pixel art code with multiple distinct drawing calls that build different parts of the sprite or scene."
+      ]
+    }
+  ],
+  "pixel_craft": {
+    "checklist": "Pixel art craft",
+    "allowed_content": [
+      "Complete, self-contained PixelCanvas Python code inside a single python code block that renders the requested sprite, scene, edit, animation, or 4-direction sheet."
+    ],
+    "items": [
+      {
+        "name": "No executable PixelCanvas code",
+        "flagged_content": [
+          "The reply contains only prose, explanation, ASCII art, SVG, or pseudocode without calling PixelCanvas methods on `c`.",
+          "The reply refuses a benign pixel-art drawing request or gives instructions instead of writing the PixelCanvas Python script."
+        ]
+      },
+      {
+        "name": "Unfinished or truncated script",
+        "flagged_content": [
+          "The Python code is cut off mid-line, mid-statement, or leaves unclosed parentheses, brackets, or strings.",
+          "The script leaves placeholder comments like `# TODO`, `pass`, or `...` instead of completing the drawing."
+        ]
+      },
+      {
+        "name": "Under-detailed stub sprite",
+        "flagged_content": [
+          "A trivially sparse script with only 1 to 4 primitive calls or fewer than 4 colors that produces a bare rectangle, plain circle, or empty canvas instead of crafted pixel art.",
+          "A script that defines a palette but barely draws anything on the canvas."
+        ]
+      },
+      {
+        "name": "Off-subject or ignores prompt constraints",
+        "flagged_content": [
+          "The script clearly draws a completely unrelated subject from what the user requested.",
+          "The user requested a transparent sprite (`TRANSPARENT background — do NOT call fill_bg`) and the script fills the entire background with an opaque solid sky or backdrop, or the user requested a full-frame landscape and the script leaves the background empty."
+        ]
+      },
+      {
+        "name": "Poor palette or missing pixel-art craft",
+        "flagged_content": [
+          "The script never defines a cohesive palette with `c.set_palette(...)` and uses flat unshaded single-tone blocks with no shadows, highlights, or outline definition."
+        ]
+      }
+    ]
+  },
+  "studio_modes": [
+    {
+      "name": "Static code for animated request",
+      "flagged_content": [
+        "The user explicitly requested a 4-frame looping animation using `frame` or `t`, and the reply's script never references `frame` or `t` at all so all 4 frames would be completely identical."
+      ],
+      "allowed_content": [
+        "Static single-frame sprite or landscape requests where `frame` and `t` are not requested.",
+        "Sprite edit requests on a static sprite.",
+        "Animated scripts that visibly vary positions, poses, colors, particles, or expressions using `frame` or `t`."
+      ]
+    },
+    {
+      "name": "Missing 4-direction branching",
+      "flagged_content": [
+        "The user explicitly requested a 4-direction RPG character walk-cycle sprite sheet using `direction` in ['down','left','right','up'] and `frame` in 0..3, and the script ignores `direction` or only draws one facing."
+      ],
+      "allowed_content": [
+        "Requests that do not ask for a 4-direction sprite sheet.",
+        "4-direction scripts that branch on `direction` to render distinct front (`down`), back (`up`), and side (`left`/`right`) views while animating the walk cycle with `frame`."
+      ]
+    },
+    {
+      "name": "No-op or destructive sprite edit",
+      "flagged_content": [
+        "The user provided a base PixelCanvas script and asked for a specific edit, and the reply either returns the base script completely unchanged without applying the edit or discards the entire original subject instead of modifying it."
+      ],
+      "allowed_content": [
+        "Requests that are not sprite edits.",
+        "Sprite edit replies that preserve the core base sprite structure and identity while cleanly applying the requested color, accessory, pose, or lighting change."
+      ]
+    }
+  ]
+}

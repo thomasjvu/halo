@@ -620,7 +620,13 @@ def run_build_v3_golden_and_vlm(
     rng = random.Random(seed)
     scorer = CLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
 
-    old_rows = [json.loads(ln) for ln in purified_old_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    raw_old = [json.loads(ln) for ln in purified_old_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    old_rows = [
+        r
+        for r in raw_old
+        if float(r.get("clip_score", 0.7)) >= (0.62 if r.get("task", "static") == "static" and int(r.get("width", 64)) <= 64 else 0.52)
+        and len(r.get("code", "") or "") <= (7800 if int(r.get("width", 64)) >= 128 else 4800)
+    ]
     new_rows = [json.loads(ln) for ln in new_v3_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
     # Score all new v3 rows with CLIP ViT-L/14-336

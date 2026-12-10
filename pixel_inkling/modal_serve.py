@@ -105,8 +105,11 @@ class PixelInklingService:
         fallback_default = os.environ.get("PIXEL_INKLING_FALLBACK_MODEL", "/mnt/halo/checkpoints/inkling2-mini-studio-vlm-merged")
         adapter_default = os.environ.get("PIXEL_INKLING_ADAPTER_PATH", "").strip()
 
-        # Graceful fallback chain: pixel-inkling-v2-final (SFT+VLM+GRPO) -> studio-vlm-merged -> base
-        if base_default.startswith("/") and not Path(base_default).exists():
+        # Graceful fallback chain: pixel-inkling-v3-final -> pixel-inkling-v2-final -> studio-vlm-merged -> base
+        v3_path = "/mnt/halo/checkpoints/pixel-inkling-v3-final"
+        if Path(v3_path).exists():
+            base_default = v3_path
+        elif base_default.startswith("/") and not Path(base_default).exists():
             if Path(fallback_default).exists():
                 base_default = fallback_default
             else:
@@ -355,7 +358,7 @@ class PixelInklingService:
             render_inspection_png,
         )
 
-        size = 64 if width >= 48 else 32
+        size = 128 if width >= 96 else (64 if width >= 48 else 32)
         exec1, m1 = verify_canvas_script(draft_code, width=size, height=size, transparent=transparent)
         inspect_img = render_inspection_png(exec1.image if exec1.ok else None, size, size)
         user_text = build_visual_refine_user_text(
@@ -396,7 +399,7 @@ class PixelInklingService:
         with torch.inference_mode():
             out = self.model.generate(
                 **inputs,
-                max_new_tokens=2048,
+                max_new_tokens=3072 if size >= 128 else 2400,
                 do_sample=temperature > 0.0,
                 temperature=temperature if temperature > 0.0 else None,
                 top_p=0.95 if temperature > 0.0 else None,
@@ -412,13 +415,24 @@ class PixelInklingService:
         critique = t2_text.split("```", 1)[0].strip() if "```" in t2_text else ""
         code = extract_python_code(t2_text)
         exec2, m2 = verify_canvas_script(code, width=size, height=size, transparent=transparent)
-        scale = 256 // size
+        scale = max(2, 256 // size)
+        kept_fallback = False
+        final_img = exec2.image
+        final_code = code
+        final_ok = exec2.ok
+        if not exec2.ok and exec1.ok and exec1.image is not None:
+            kept_fallback = True
+            final_img = exec1.image
+            final_code = draft_code
+            final_ok = True
         return {
-            "ok": exec2.ok,
+            "ok": final_ok,
+            "t2_ok": exec2.ok,
+            "fallback_to_t1": kept_fallback,
             "error": exec2.error,
             "critique": critique,
-            "code": code,
-            "png_data_uri": _img_to_data_uri(exec2.image, scale=scale) if exec2.image else None,
+            "code": final_code,
+            "png_data_uri": _img_to_data_uri(final_img, scale=scale) if final_img else None,
             "latency_s": latency_s,
             "metrics": {
                 "t1_craft": round(m1.craft_score, 4),

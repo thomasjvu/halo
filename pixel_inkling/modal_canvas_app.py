@@ -1276,7 +1276,7 @@ def synthesize_v3_masterpieces(
     timeout=2 * 3600,
 )
 def build_v3_golden_and_vlm(
-    purified_old: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft_purified.jsonl",
+    purified_old: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft_clip_scored.jsonl",
     new_v3: str = "/mnt/halo/data/pixel_canvas_v1/train_v3_masterpieces.jsonl",
     existing_vlm: str = "/mnt/halo/data/pixel_canvas_v1/train_vlm_refine.jsonl",
     output_sft_v3: str = "/mnt/halo/data/pixel_canvas_v1/train_golden_v3_sft.jsonl",

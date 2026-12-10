@@ -49,7 +49,7 @@ Needs 1 B200 and takes about 18 minutes including model load. Run it with `--mod
 
 ## Limits
 
-General math/Python QA slips from 30/30 to 29/30. 128 px scenes run 83.33% of the time, and 4-direction sheets drawn from scratch only 30%. RPG rigs need the Universal LPC spritesheet assets at runtime. White Circle pass rates were not measured on the new test sets. An earlier eval bank near-duplicated training prompts, so nothing measured on it is reported here. The first live request on a cold GPU has taken over 3 minutes.
+General math/Python QA slips from 30/30 to 29/30. 128 px scenes run 83.33% of the time, and 4-direction sheets drawn from scratch only 30%. RPG rigs need the Universal LPC spritesheet assets at runtime. White Circle pass rates were not measured on the new test sets. An earlier eval bank near-duplicated training prompts, so nothing measured on it is reported here. There is no hosted live demo, because GPU credits ran out; the public app shows saved outputs from the test runs.
 
 ## Acknowledgment
 

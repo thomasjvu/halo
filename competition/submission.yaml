@@ -103,8 +103,8 @@ finetune:
 # 6. Best-use tracks                                                               (anything in partner_tracks)
 # ------------------------------------------------------------------------------------------------------------
 partner:
-  used: "Modal: B200 SFT, vision SFT and offline GRPO training, parallel rollout generation, evaluation, volume storage and the live FastAPI studio backend. White Circle: code_safety, pixel_craft and studio_modes policies scored all 576 offline GRPO rollouts as 25% of the reward. OpenRouter: synthetic 32 and 64 px PixelCanvas programs for training. Lovable: the public studio and results page."
-  url: "https://thomasjvu--pixel-inkling-studio-api-fastapi-app.us-east.modal.run/health"
+  used: "Modal: B200 SFT, vision SFT and offline GRPO training, parallel rollout generation, evaluation, volume storage and a FastAPI studio backend (code in pixel_inkling/modal_serve.py, no longer hosted). White Circle: code_safety, pixel_craft and studio_modes policies scored all 576 offline GRPO rollouts as 25% of the reward. OpenRouter: synthetic 32 and 64 px PixelCanvas programs for training. Lovable: the public studio and results page."
+  url: ""
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -133,6 +133,6 @@ agents:
   - {name: "Quadrillion.ai", model: "quadrillion-audit"}
   - {name: "Claude Code", model: "claude-sonnet-5-5"}
 notes: "On the 55-prompt 32/64 px set the trained model scores 0.8129 (n=165); the base model has not been scored on it yet. A later v3 run stopped before finishing: its text SFT stage scored 0.6889 on the 128 px set, below v2 at 0.7298, so v2 is submitted. Numbers from an earlier eval bank are not reported because its prompts near-duplicated training prompts."
-limitations: "General math/Python QA slips from 30/30 to 29/30. 128 px scenes run 83.33% of the time. 4-direction sheets drawn from scratch run 30% of the time. RPG rigs need the Universal LPC spritesheet library at runtime. White Circle pass rates were not measured on the new test sets. The first live request on a cold GPU has taken over 3 minutes."
+limitations: "General math/Python QA slips from 30/30 to 29/30. 128 px scenes run 83.33% of the time. 4-direction sheets drawn from scratch run 30% of the time. RPG rigs need the Universal LPC spritesheet library at runtime. White Circle pass rates were not measured on the new test sets. There is no hosted live demo (GPU credits ran out): the public app shows saved outputs from the test runs."
 extra:
   model: "thinkingmachines/Inkling-2-Mini"

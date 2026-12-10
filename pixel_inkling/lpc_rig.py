@@ -192,6 +192,7 @@ def compose_lpc_frame(
     accessory_color: str = "#f59e0b",
     weapon: str = "none",
     weapon_color: str | None = None,
+    **_ignored: Any,
 ) -> tuple[Image.Image, list[str]]:
     """Composite a single 64x64 RGBA Universal LPC character frame + return used layer IDs."""
     idx = _load_walk_index()

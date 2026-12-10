@@ -1034,6 +1034,7 @@ def sample_offline_grpo_shard(
     num_prompts: int = 96,
     group_size: int = 6,
     prompts_per_batch: int = 4,
+    v3_reward: bool = False,
 ) -> str:
     _ensure_dirs()
     raw_out = f"{shards_dir}/raw_shard_{shard_idx:02d}.jsonl"
@@ -1060,6 +1061,8 @@ def sample_offline_grpo_shard(
         "--num_shards",
         str(num_shards),
     ]
+    if v3_reward:
+        cmd.append("--v3_reward")
     _run(cmd)
     volume.commit()
     return raw_out
@@ -1117,9 +1120,10 @@ def sample_offline_grpo_parallel(
     num_shards: int = 4,
     whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
     whitecircle_weight: float = 0.25,
+    v3_reward: bool = False,
 ) -> None:
     args_list = [
-        (i, num_shards, model_path, train_jsonl, shards_dir, num_prompts, group_size, prompts_per_batch)
+        (i, num_shards, model_path, train_jsonl, shards_dir, num_prompts, group_size, prompts_per_batch, v3_reward)
         for i in range(num_shards)
     ]
     outputs = list(sample_offline_grpo_shard.starmap(args_list))
@@ -1206,3 +1210,121 @@ def upload_hf_model(
         commit_message="Upload Pixel-Inkling-2-Mini post-trained checkpoint (Halo SFT + VLM + Offline GRPO)",
     )
     print(f"Uploaded {local_dir} -> https://huggingface.co/{repo_id} (private={private})", flush=True)
+
+
+@app.function(
+    image=gpu_image,
+    gpu="L4",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=3600,
+)
+def clip_audit_sft_v3(
+    input_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft.jsonl",
+    output_scored: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft_clip_scored.jsonl",
+    output_purified: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft_purified.jsonl",
+) -> None:
+    _ensure_dirs()
+    _run([
+        "python", "-m", "pixel_inkling.v3_pipeline", "clip_audit",
+        "--input_jsonl", input_jsonl,
+        "--output_scored", output_scored,
+        "--output_purified", output_purified,
+    ])
+    volume.commit()
+
+
+@app.function(
+    image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("openai-secret")],
+    timeout=2 * 3600,
+)
+def synthesize_v3_masterpieces(
+    output_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_v3_masterpieces.jsonl",
+    model: str = "gpt-6-luna",
+    n_land64: int = 160,
+    n_128: int = 160,
+    n_sprites: int = 100,
+    n_lpc: int = 80,
+    concurrency: int = 24,
+) -> None:
+    _ensure_dirs()
+    _run([
+        "python", "-m", "pixel_inkling.v3_pipeline", "synth_v3",
+        "--output_jsonl", output_jsonl,
+        "--model", model,
+        "--n_land64", str(n_land64),
+        "--n_128", str(n_128),
+        "--n_sprites", str(n_sprites),
+        "--n_lpc", str(n_lpc),
+        "--concurrency", str(concurrency),
+    ])
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="L4",
+    volumes={"/mnt/halo": volume},
+    secrets=[
+        modal.Secret.from_name("huggingface-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
+    timeout=2 * 3600,
+)
+def build_v3_golden_and_vlm(
+    purified_old: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft_purified.jsonl",
+    new_v3: str = "/mnt/halo/data/pixel_canvas_v1/train_v3_masterpieces.jsonl",
+    existing_vlm: str = "/mnt/halo/data/pixel_canvas_v1/train_vlm_refine.jsonl",
+    output_sft_v3: str = "/mnt/halo/data/pixel_canvas_v1/train_golden_v3_sft.jsonl",
+    output_vlm_v3: str = "/mnt/halo/data/pixel_canvas_v1/train_vlm_refine_v3.jsonl",
+    vlm_img_dir: str = "/mnt/halo/data/pixel_canvas_v1/refine_imgs_v3",
+    model: str = "gpt-6-luna",
+    n_vision_upgrades: int = 360,
+) -> None:
+    volume.reload()
+    _ensure_dirs()
+    _run([
+        "python", "-m", "pixel_inkling.v3_pipeline", "build_golden_vlm",
+        "--purified_old", purified_old,
+        "--new_v3", new_v3,
+        "--existing_vlm", existing_vlm,
+        "--output_sft_v3", output_sft_v3,
+        "--output_vlm_v3", output_vlm_v3,
+        "--vlm_img_dir", vlm_img_dir,
+        "--model", model,
+        "--n_vision_upgrades", str(n_vision_upgrades),
+    ])
+    volume.commit()
+
+
+@app.function(
+    image=cpu_image,
+    cpu=4,
+    memory=8192,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("openai-secret")],
+    timeout=3600,
+)
+def run_blinded_arena(
+    baseline_run: str = "canvas_base",
+    candidate_run: str = "canvas_v3",
+    output_name: str = "arena_base_vs_v3.json",
+    baseline_name: str = "base",
+    candidate_name: str = "pixel_inkling_v3",
+    judge_model: str = "gpt-6-luna",
+) -> None:
+    volume.reload()
+    _run([
+        "python", "-m", "pixel_inkling.blinded_arena",
+        "--baseline_dir", f"/mnt/halo/evals/{baseline_run}",
+        "--candidate_dir", f"/mnt/halo/evals/{candidate_run}",
+        "--output_json", f"/mnt/halo/evals/{output_name}",
+        "--baseline_name", baseline_name,
+        "--candidate_name", candidate_name,
+        "--judge_model", judge_model,
+    ])
+    volume.commit()

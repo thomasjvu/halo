@@ -114,6 +114,7 @@ def _score_deterministic_and_clip(
     row: dict[str, Any],
     gen_text: str,
     scorer: CLIPScorer,
+    v3_reward: bool = False,
 ) -> tuple[bool, float, float | None]:
     """Return `(exec_ok, base_reward_0_1, clip_score)` for any of the 4 studio tasks."""
     task = row.get("task", "static")
@@ -174,7 +175,7 @@ def _score_deterministic_and_clip(
         reward = 0.25 + 0.30 * craft + 0.15 * diff_bonus + 0.30 * (clip_val if clip_val is not None else 0.5)
         return True, float(reward), clip_val
 
-    # Default: static 32x32 / 64x64 sprite or landscape
+    # Default: static 32x32 / 64x64 / 128x128 sprite or landscape
     exec_res, _ = verify_canvas_script(gen_text, width=w, height=h, transparent=transparent)
     clip_val = None
     if exec_res.ok and exec_res.image is not None:
@@ -182,11 +183,70 @@ def _score_deterministic_and_clip(
         rgb = render_rgba(arr, scale=max(1, 256 // max(w, h)), background=(128, 128, 128))
         clip_val = scorer.score(rgb, prompt)
     _, metrics = verify_canvas_script(gen_text, width=w, height=h, transparent=transparent, clip_score=clip_val)
+    if v3_reward and exec_res.ok and clip_val is not None:
+        n_lines = len(extract_python_code(gen_text).splitlines())
+        compact_bonus = 0.05 if n_lines <= (95 if w >= 128 else 72) else 0.0
+        reward_v3 = 0.15 + 0.25 * float(metrics.craft_score) + 0.55 * float(clip_val) + compact_bonus
+        return True, float(min(1.0, reward_v3)), clip_val
     return bool(exec_res.ok), float(metrics.composite_reward), clip_val
 
 
-def _stratified_sample(rows: list[dict[str, Any]], num_prompts: int, seed: int) -> list[dict[str, Any]]:
+def _stratified_sample(
+    rows: list[dict[str, Any]],
+    num_prompts: int,
+    seed: int,
+    v3_mix: bool = False,
+) -> list[dict[str, Any]]:
     rng = random.Random(seed)
+    # Deduplicate by (task, prompt) in case SFT upsampled high-value rows
+    dedup_rows: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    for r in rows:
+        k = (str(r.get("task", "static")), str(r.get("prompt", "")).strip().lower())
+        if k not in seen_keys:
+            seen_keys.add(k)
+            dedup_rows.append(r)
+    rows = dedup_rows
+
+    if v3_mix:
+        buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for r in rows:
+            t = r.get("task", "static")
+            w = int(r.get("width", 64))
+            cat = str(r.get("category", ""))
+            if t != "static":
+                buckets[t].append(r)
+            elif w >= 128:
+                buckets["static_128"].append(r)
+            elif "landscape" in cat or not bool(r.get("transparent", True)):
+                buckets["static_64_land"].append(r)
+            elif w == 64:
+                buckets["static_64_spr"].append(r)
+            else:
+                buckets["static_32"].append(r)
+        for vals in buckets.values():
+            rng.shuffle(vals)
+        quotas = {
+            "static_64_land": int(num_prompts * 0.25),
+            "static_128": int(num_prompts * 0.18),
+            "static_64_spr": int(num_prompts * 0.17),
+            "static_32": int(num_prompts * 0.08),
+            "animate": int(num_prompts * 0.12),
+            "edit": int(num_prompts * 0.08),
+            "lpc_rig": int(num_prompts * 0.12),
+        }
+        selected = []
+        used_ids: set[str] = set()
+        for bname, q in quotas.items():
+            for r in buckets.get(bname, [])[:q]:
+                selected.append(r)
+                used_ids.add(r.get("id", str(len(selected))))
+        leftovers = [r for r in rows if r.get("id") not in used_ids]
+        rng.shuffle(leftovers)
+        selected.extend(leftovers[: max(0, num_prompts - len(selected))])
+        selected.sort(key=lambda r: (r.get("task", "static"), int(r["width"]), int(r["height"])))
+        return selected
+
     by_task: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
         by_task[r.get("task", "static")].append(r)
@@ -196,7 +256,6 @@ def _stratified_sample(rows: list[dict[str, Any]], num_prompts: int, seed: int) 
     if len(by_task) == 1:
         selected = rows[:num_prompts]
     else:
-        # Target balanced studio mix: 50% static, 15% animate, 15% edit, 20% sheet4dir (scaled to availability)
         quotas = {
             "static": int(num_prompts * 0.50),
             "animate": int(num_prompts * 0.15),
@@ -204,12 +263,11 @@ def _stratified_sample(rows: list[dict[str, Any]], num_prompts: int, seed: int) 
             "lpc_rig": int(num_prompts * 0.20),
         }
         selected = []
-        used_ids: set[str] = set()
+        used_ids = set()
         for task, q in quotas.items():
             for r in by_task.get(task, [])[:q]:
                 selected.append(r)
                 used_ids.add(r.get("id", str(len(selected))))
-        # Fill remainder from static or any remaining rows
         leftovers = [r for r in rows if r.get("id") not in used_ids]
         rng.shuffle(leftovers)
         selected.extend(leftovers[: max(0, num_prompts - len(selected))])
@@ -238,6 +296,7 @@ def main() -> None:
     parser.add_argument("--num_shards", type=int, default=1)
     parser.add_argument("--raw_output_jsonl", type=Path, default=None)
     parser.add_argument("--merge_raw_dir", type=Path, default=None)
+    parser.add_argument("--v3_reward", action="store_true")
     args = parser.parse_args()
 
     raw_groups: list[dict[str, Any]] = []
@@ -271,7 +330,7 @@ def main() -> None:
         if args.train_jsonl is None or not args.model:
             raise ValueError("--model and --train_jsonl are required unless --merge_raw_dir is set.")
         rows = [json.loads(ln) for ln in args.train_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        selected_all = _stratified_sample(rows, args.num_prompts, args.seed)
+        selected_all = _stratified_sample(rows, args.num_prompts, args.seed, v3_mix=bool(args.v3_reward))
         selected = (
             selected_all[args.shard_idx :: args.num_shards]
             if args.num_shards > 1
@@ -361,7 +420,7 @@ def main() -> None:
                 pmsgs = prompt_msgs_batch[p_idx]
                 items = []
                 for gtext in group_texts:
-                    ok, base_r, cval = _score_deterministic_and_clip(row, gtext, scorer)
+                    ok, base_r, cval = _score_deterministic_and_clip(row, gtext, scorer, v3_reward=bool(args.v3_reward))
                     total_rollouts += 1
                     if ok:
                         exec_ok_total += 1

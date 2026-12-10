@@ -137,3 +137,38 @@ def test_whitecircle_policies_and_eval_banks() -> None:
     assert len(eval128) == 20
     assert len(evallpc) == 20
     assert len({r["prompt"] for r in eval55}) == 55
+
+
+def test_canvas_v2_artist_primitives() -> None:
+    script = """```python
+c.set_palette({
+    "s0": "#161430", "s1": "#3a2d66", "s2": "#9b4f74", "s3": "#f0a25e",
+    "g0": "#1b362d", "g1": "#2f5f42", "g2": "#5d9652", "g3": "#a6cf70",
+    "b0": "#2b1c1e", "b1": "#54352f", "b2": "#7f523e",
+    "y0": "#f09c3a", "y1": "#ffe07d", "y2": "#fff9cc",
+})
+c.bayer_gradient_v(0, 42, ["s0", "s1", "s2", "s3"])
+c.shaded_circle(48, 16, 6, ["y0", "y1", "y2"], light="tl")
+c.glow(48, 16, 12, "y1", strength=0.45)
+c.shaded_poly([(0, 42), (24, 34), (48, 39), (63, 33), (63, 63), (0, 63)], ["g0", "g1", "g2"], light="tr")
+c.shaded_rect(36, 36, 12, 12, ["b0", "b1", "b2"], light="tl", bevel=True)
+c.curve([(18, 52), (16, 40), (16, 28)], "b1", width=3)
+c.cluster(16, 25, 10, 7, ["g0", "g1", "g2", "g3"], seed=2, light="tr")
+c.stamp(39, 40, ["yy", "yy"], {"y": "y2"})
+```"""
+    res, metrics = verify_canvas_script(script, width=64, height=64, transparent=False)
+    assert res.ok, res.error
+    assert res.image is not None and res.image.size == (64, 64)
+    assert metrics.palette_colors >= 8
+
+    sprite_script = """```python
+c.set_palette({"d": "#3d2240", "m": "#7d3d73", "l": "#c97ab0", "h": "#ffe0f0", "e": "#181425"})
+c.shaded_ellipse(10, 10, 44, 42, ["d", "m", "l", "h"], light="tl", dither=True)
+c.stamp(22, 24, ["ee....ee", "eh....eh", "...mm..."], {"e": "e", "h": "h", "m": "d"})
+c.rim_light("h", side="tl")
+c.sel_out(0.42)
+c.drop_shadow("#1a1428")
+```"""
+    sres, smetrics = verify_canvas_script(sprite_script, width=64, height=64, transparent=True)
+    assert sres.ok, sres.error
+    assert smetrics.palette_colors >= 5

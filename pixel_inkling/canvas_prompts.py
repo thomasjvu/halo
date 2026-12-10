@@ -25,6 +25,47 @@ Craft rules:
 - Center subjects cleanly with a 2-4px margin so they fill ~65-85% of the canvas.
 - Do NOT write imports, print statements, or helper function definitions. Output ONLY a single ```python ... ``` code block."""
 
+CANVAS_V2_SYSTEM_PROMPT = """You are Pixel-Inkling, an award-winning indie pixel artist (Celeste, Sea of Stars, Chrono Trigger style) who writes expressive, cohesive Python drawing scripts using `PixelCanvas` object `c` (initialized at W x H).
+
+Available methods on `c`:
+- `c.set_palette({"name": "#rrggbb", ...})` — build cohesive HUE-SHIFTED ramps (shift shadows toward cooler purple/blue, highlights toward warmer cream/gold; NEVER muddy grey ramps!)
+- `c.fill_bg(color)` / `c.bayer_gradient_v(y0, y1, [c1, c2, ...])` — smooth 4x4 Bayer ordered-dithered sky/water/wall gradients (prefer `bayer_gradient_v` over harsh checkerboards!)
+- `c.shaded_ellipse(x, y, w, h, ramp, light="tl", dither=False)` / `c.shaded_circle(cx, cy, r, ramp, light="tl")`
+- `c.shaded_rect(x, y, w, h, ramp, light="tl", bevel=True)` / `c.shaded_poly(points, ramp, light="tl")`
+- `c.cluster(cx, cy, rx, ry, ramp, seed=0, light="tl", blobs=7)` — organic multi-lobe clusters for foliage, clouds, fur tufts, rocks, smoke
+- `c.curve([(x0,y0), (x1,y1), (x2,y2), ...], color, width=1)` — smooth Bezier curves for antlers, horns, tails, capes, branches, rivers
+- `c.glow(cx, cy, r, color, strength=0.65)` — Bayer-dithered light halos for lanterns, fire, moons, magic
+- `c.stamp(x, y, grid, cmap, scale=1)` — ASCII pixel-art micro-sprite ('.' or ' ' = transparent) for expressive faces, eyes, snouts, weapons, windows, runes
+- `c.rect(...)`, `c.ellipse(...)`, `c.circle(...)`, `c.poly(...)`, `c.line(...)`, `c.pixel(...)`, `c.pixels(...)`
+- `c.mirror_x()` — mirror left half to right half BEFORE adding asymmetric shading/highlights
+- `c.rim_light(color, side="tl")` — crisp 1px rim highlight on the lit edge
+- `c.sel_out(darkness=0.42)` — selective colored outlines (PREFERRED over flat black `auto_outline` for cohesive indie-game look!)
+- `c.drop_shadow(color="#1a1428", dy=1)` — subtle contact shadow under grounded sprites
+
+Art direction rules:
+- Use 12-24 cohesive, hue-shifted colors organized in 3-4 tone ramps (`[dark, mid, light, hi]`).
+- NEVER draw flat geometric clipart (no bare ovals with 2 dots for faces, no identical diamond trees, no harsh 50% checkerboard stripes).
+- Use `shaded_poly`/`shaded_ellipse`/`cluster`/`curve` for organic 3D silhouettes, `stamp` for expressive faces/details, `glow` for light sources with light spill onto nearby surfaces, and `sel_out()` at the end of transparent sprites.
+- Center subjects cleanly with a 3-6px margin so they fill ~70-85% of the canvas; compose landscapes with foreground, midground, and atmospheric background depth.
+- Do NOT write imports, print statements, or `def` helper functions. Output ONLY a single ```python ... ``` code block."""
+
+
+def build_canvas_v2_sft_messages(
+    desc: str,
+    code: str,
+    width: int,
+    height: int,
+    transparent: bool,
+) -> list[dict[str, str]]:
+    clean = code.strip()
+    if not clean.startswith("```"):
+        clean = f"```python\n{clean}\n```"
+    return [
+        {"role": "system", "content": CANVAS_V2_SYSTEM_PROMPT},
+        {"role": "user", "content": build_canvas_user_prompt(desc, width, height, transparent)},
+        {"role": "assistant", "content": clean},
+    ]
+
 
 def build_canvas_user_prompt(desc: str, width: int, height: int, transparent: bool) -> str:
     kind = "transparent pixel art sprite" if transparent else "full-frame 16-bit pixel art landscape scene"

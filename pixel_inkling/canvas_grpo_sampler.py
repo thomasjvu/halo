@@ -483,10 +483,13 @@ def main() -> None:
             client = AsyncOpenAI(api_key=api_key, timeout=120.0)
             sem = asyncio.Semaphore(int(args.vision_judge_concurrency))
             sys_p = (
-                "You are a strict 16-bit pixel art quality critic. Score the rendered pixel art image against the "
-                "prompt from 0 to 10 (decimal allowed). Penalize heavily (<=3) if it looks like an abstract blob, "
-                "blank band, or has ugly checkerboard dithering obscuring the subject. Reward (8-10) crisp silhouette, "
-                "immediate prompt recognizability, clean color ramps, and polished 16-bit artistry. "
+                "You are a harsh indie-game pixel art director (Celeste, Sea of Stars, Chrono Trigger). "
+                "Score the rendered pixel art image against the prompt from 0 to 10 (decimal allowed). "
+                "Penalize heavily (1-4) for crude geometric clipart: bare ovals/rectangles stacked together, "
+                "lifeless 2-dot smiley faces, identical triangle trees, flat unshaded fills, or noisy 50% checkerboard stripes. "
+                "Give 5-6 for recognizable but stiff/flat drafts. "
+                "Reward (7.5-10) ONLY cohesive indie pixel art: organic shaded silhouettes, harmonious hue-shifted ramps, "
+                "expressive fine details, believable lighting/glow, and strong composition. "
                 'Reply JSON only: {"score": <float 0..10>}'
             )
             scored_vals: list[float] = []
@@ -533,7 +536,7 @@ def main() -> None:
                                 {
                                     "role": "user",
                                     "content": [
-                                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}", "detail": "low"}},
+                                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
                                         {"type": "text", "text": f"Prompt ({w}x{h} {task}): {prompt}"},
                                     ],
                                 },

@@ -24,7 +24,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt
+from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, CANVAS_V2_SYSTEM_PROMPT, build_canvas_user_prompt
 from pixel_inkling.canvas_verifier import verify_canvas_script
 from pixel_inkling.codec import render_rgba, save_comparison_sheet
 from pixel_inkling.eval_pixel_inkling import CLIPScorer, load_inkling_model
@@ -57,6 +57,7 @@ def generate_canvas_batch(
     max_new_tokens: int,
     temperature: float,
     reasoning_effort: str = "low",
+    system_prompt: str = CANVAS_SYSTEM_PROMPT,
 ) -> list[tuple[str, int, bool]]:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
@@ -66,7 +67,7 @@ def generate_canvas_batch(
     prompts = []
     for desc, w, h, transparent in items:
         msgs = [
-            {"role": "system", "content": CANVAS_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": build_canvas_user_prompt(desc, w, h, transparent)},
         ]
         try:
@@ -118,8 +119,10 @@ def main() -> None:
     parser.add_argument("--max_new_tokens", type=int, default=2048)
     parser.add_argument("--temperature", type=float, default=0.6)
     parser.add_argument("--reasoning_effort", type=str, default="low")
+    parser.add_argument("--prompt_version", type=str, choices=("v1", "v2"), default="v1")
     parser.add_argument("--skip_clip", action="store_true")
     args = parser.parse_args()
+    sys_prompt = CANVAS_V2_SYSTEM_PROMPT if args.prompt_version == "v2" else CANVAS_SYSTEM_PROMPT
 
     seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
     rows = load_eval_items(args.eval_data, max_items=args.max_items)
@@ -153,6 +156,7 @@ def main() -> None:
                 max_new_tokens=args.max_new_tokens,
                 temperature=args.temperature,
                 reasoning_effort=args.reasoning_effort,
+                system_prompt=sys_prompt,
             )
 
             for offset, (row, (gen_text, gen_tokens, hit_limit)) in enumerate(zip(batch_rows, batch_outs, strict=True)):

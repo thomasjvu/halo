@@ -1073,7 +1073,10 @@ def sample_offline_grpo_shard(
     cpu=4,
     memory=16384,
     volumes={"/mnt/halo": volume},
-    secrets=[modal.Secret.from_name("whitecircle-secret")],
+    secrets=[
+        modal.Secret.from_name("whitecircle-secret"),
+        modal.Secret.from_name("openai-secret"),
+    ],
     timeout=3600,
 )
 def merge_and_score_offline_grpo(
@@ -1082,6 +1085,8 @@ def merge_and_score_offline_grpo(
     group_size: int = 6,
     whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
     whitecircle_weight: float = 0.25,
+    vision_judge_weight: float = 0.0,
+    vision_judge_model: str = "gpt-6-luna",
 ) -> None:
     volume.reload()
     cmd = [
@@ -1096,6 +1101,10 @@ def merge_and_score_offline_grpo(
         str(group_size),
         "--whitecircle_weight",
         str(whitecircle_weight),
+        "--vision_judge_weight",
+        str(vision_judge_weight),
+        "--vision_judge_model",
+        vision_judge_model,
     ]
     if whitecircle_config:
         cmd.extend(["--whitecircle_config", whitecircle_config])
@@ -1121,6 +1130,8 @@ def sample_offline_grpo_parallel(
     whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
     whitecircle_weight: float = 0.25,
     v3_reward: bool = False,
+    vision_judge_weight: float = 0.0,
+    vision_judge_model: str = "gpt-6-luna",
 ) -> None:
     args_list = [
         (i, num_shards, model_path, train_jsonl, shards_dir, num_prompts, group_size, prompts_per_batch, v3_reward)
@@ -1134,6 +1145,8 @@ def sample_offline_grpo_parallel(
         group_size=group_size,
         whitecircle_config=whitecircle_config,
         whitecircle_weight=whitecircle_weight,
+        vision_judge_weight=vision_judge_weight,
+        vision_judge_model=vision_judge_model,
     )
 
 

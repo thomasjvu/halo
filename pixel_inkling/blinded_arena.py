@@ -92,8 +92,16 @@ async def run_arena(
         prompt = rb["prompt"]
         cand_is_a = rng.random() < 0.5
 
-        im_b = Image.open(rb["render_path"]) if rb.get("exec_ok") and rb.get("render_path") and Path(rb["render_path"]).exists() else None
-        im_c = Image.open(rc["render_path"]) if rc.get("exec_ok") and rc.get("render_path") and Path(rc["render_path"]).exists() else None
+        def _resolve_img(eval_dir: Path, rec: dict[str, Any]) -> Image.Image | None:
+            if not rec.get("exec_ok") or not rec.get("render_path"):
+                return None
+            p = Path(rec["render_path"])
+            if not p.is_absolute():
+                p = eval_dir / p
+            return Image.open(p) if p.exists() else None
+
+        im_b = _resolve_img(baseline_dir, rb)
+        im_c = _resolve_img(candidate_dir, rc)
 
         # Deterministic shortcut if one failed and one succeeded
         if (im_b is None) != (im_c is None):

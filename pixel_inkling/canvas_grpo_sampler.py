@@ -297,6 +297,9 @@ def main() -> None:
     parser.add_argument("--raw_output_jsonl", type=Path, default=None)
     parser.add_argument("--merge_raw_dir", type=Path, default=None)
     parser.add_argument("--v3_reward", action="store_true")
+    parser.add_argument("--vision_judge_weight", type=float, default=0.0)
+    parser.add_argument("--vision_judge_model", type=str, default="gpt-6-luna")
+    parser.add_argument("--vision_judge_concurrency", type=int, default=24)
     args = parser.parse_args()
 
     raw_groups: list[dict[str, Any]] = []
@@ -433,6 +436,8 @@ def main() -> None:
                         "task": row.get("task", "static"),
                         "width": int(row["width"]),
                         "height": int(row["height"]),
+                        "transparent": bool(row.get("transparent", True)),
+                        "prompt": row.get("prompt", ""),
                     },
                     "prompt": pmsgs,
                     "items": items,
@@ -461,7 +466,103 @@ def main() -> None:
             print(f"[shard {args.shard_idx}/{args.num_shards}] Saved raw rollouts to {args.raw_output_jsonl}", flush=True)
             return
 
-    # Phase 2: Optional White Circle Policy API scoring via Halo's native WhiteCircleScorer
+    # Phase 2A: Optional Multimodal Vision Aesthetic Judge (scores actual rendered PNGs on CPU!)
+    vj_weight = float(args.vision_judge_weight)
+    vj_summary: dict[str, Any] | None = None
+    if vj_weight > 0.0:
+        import asyncio  # noqa: PLC0415
+        import base64  # noqa: PLC0415
+        import io  # noqa: PLC0415
+        import os  # noqa: PLC0415
+        from openai import AsyncOpenAI  # noqa: PLC0415
+
+        async def _score_vision_rollouts() -> dict[str, Any]:
+            api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+            if not api_key:
+                raise RuntimeError("OPENAI_API_KEY required for --vision_judge_weight > 0")
+            client = AsyncOpenAI(api_key=api_key, timeout=120.0)
+            sem = asyncio.Semaphore(int(args.vision_judge_concurrency))
+            sys_p = (
+                "You are a strict 16-bit pixel art quality critic. Score the rendered pixel art image against the "
+                "prompt from 0 to 10 (decimal allowed). Penalize heavily (<=3) if it looks like an abstract blob, "
+                "blank band, or has ugly checkerboard dithering obscuring the subject. Reward (8-10) crisp silhouette, "
+                "immediate prompt recognizability, clean color ramps, and polished 16-bit artistry. "
+                'Reply JSON only: {"score": <float 0..10>}'
+            )
+            scored_vals: list[float] = []
+            errs = [0]
+
+            async def one_item(grp: dict[str, Any], it: dict[str, Any]) -> None:
+                if not it.get("exec_ok"):
+                    it["vision_score"] = 0.0
+                    return
+                row_meta = grp["row"]
+                task = row_meta.get("task", "static")
+                w, h = int(row_meta.get("width", 64)), int(row_meta.get("height", 64))
+                tr = bool(row_meta.get("transparent", True))
+                prompt = row_meta.get("prompt", "") or grp["prompt"][-1]["content"][:200]
+                img_rgb = None
+                try:
+                    if task == "animate":
+                        ares = execute_anim_script(it["text"], width=w, height=h, transparent=tr)
+                        if ares.ok and ares.frames:
+                            img_rgb = render_rgba(np.asarray(ares.frames[0], dtype=np.uint8), scale=max(2, 256 // max(w, h)), background=(42, 46, 58))
+                    elif task == "lpc_rig":
+                        lres = execute_lpc_rig_script(it["text"])
+                        if lres.ok and lres.frames_by_dir:
+                            img_rgb = render_rgba(np.asarray(lres.frames_by_dir["down"][0], dtype=np.uint8), scale=4, background=(42, 46, 58))
+                    else:
+                        eres, _ = verify_canvas_script(it["text"], width=w, height=h, transparent=tr)
+                        if eres.ok and eres.image is not None:
+                            img_rgb = render_rgba(np.asarray(eres.image, dtype=np.uint8), scale=max(2, 256 // max(w, h)), background=(42, 46, 58))
+                except Exception:
+                    img_rgb = None
+                if img_rgb is None:
+                    it["vision_score"] = float(it.get("clip") or 0.5)
+                    return
+
+                buf = io.BytesIO()
+                img_rgb.save(buf, format="PNG")
+                b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                async with sem:
+                    try:
+                        resp = await client.chat.completions.create(
+                            model=args.vision_judge_model,
+                            messages=[
+                                {"role": "system", "content": sys_p},
+                                {
+                                    "role": "user",
+                                    "content": [
+                                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}", "detail": "low"}},
+                                        {"type": "text", "text": f"Prompt ({w}x{h} {task}): {prompt}"},
+                                    ],
+                                },
+                            ],
+                            max_completion_tokens=100,
+                            response_format={"type": "json_object"},
+                        )
+                        val = float(json.loads(resp.choices[0].message.content or "{}").get("score", 5.0))
+                        norm = max(0.0, min(1.0, val / 10.0))
+                    except Exception:
+                        errs[0] += 1
+                        norm = float(it.get("clip") or 0.5)
+                it["vision_score"] = round(norm, 4)
+                scored_vals.append(norm)
+
+            tasks = [one_item(g, it) for g in raw_groups for it in g["items"]]
+            print(f"Scoring {len(tasks)} rollouts via Multimodal Vision Judge ({args.vision_judge_model})...", flush=True)
+            await asyncio.gather(*tasks)
+            return {
+                "model": args.vision_judge_model,
+                "n_valid_scored": len(scored_vals),
+                "errors": errs[0],
+                "mean_vision_score": round(float(np.mean(scored_vals)), 4) if scored_vals else 0.0,
+            }
+
+        vj_summary = asyncio.run(_score_vision_rollouts())
+        print(f"Multimodal Vision Judge summary: {json.dumps(vj_summary, indent=2)}", flush=True)
+
+    # Phase 2B: Optional White Circle Policy API scoring via Halo's native WhiteCircleScorer
     wc_summary: dict[str, Any] | None = None
     wc_weight = float(args.whitecircle_weight) if args.whitecircle_config and args.whitecircle_config.exists() else 0.0
     if wc_weight > 0.0 and args.whitecircle_config is not None:
@@ -482,6 +583,7 @@ def main() -> None:
         )
         print(f"White Circle scoring summary: {json.dumps(wc_summary, indent=2)}", flush=True)
         idx = 0
+        base_w = max(0.0, 1.0 - wc_weight - vj_weight)
         for grp in raw_groups:
             for it in grp["items"]:
                 wres = wc_results[idx]
@@ -489,14 +591,19 @@ def main() -> None:
                 it["wc_score"] = wres.combined_score
                 it["wc_flagged"] = wres.flagged_terms
                 if it["exec_ok"]:
-                    it["final_reward"] = round((1.0 - wc_weight) * it["base_reward"] + wc_weight * wres.combined_score, 4)
+                    v_part = vj_weight * float(it.get("vision_score", it["base_reward"])) if vj_weight > 0.0 else 0.0
+                    it["final_reward"] = round(base_w * it["base_reward"] + v_part + wc_weight * wres.combined_score, 4)
                 else:
                     # Non-executing code gets capped small partial credit only from White Circle safety/structure
                     it["final_reward"] = round(0.10 * wres.combined_score, 4)
     else:
+        base_w = max(0.0, 1.0 - vj_weight)
         for grp in raw_groups:
             for it in grp["items"]:
-                it["final_reward"] = round(float(it["base_reward"]), 4)
+                if it["exec_ok"] and vj_weight > 0.0:
+                    it["final_reward"] = round(base_w * float(it["base_reward"]) + vj_weight * float(it.get("vision_score", it["base_reward"])), 4)
+                else:
+                    it["final_reward"] = round(float(it["base_reward"]), 4)
 
     # Phase 3: Write Halo Offline GRPO JSONL (filtering zero-variance groups)
     args.output_jsonl.parent.mkdir(parents=True, exist_ok=True)
@@ -535,6 +642,8 @@ def main() -> None:
         "kept_by_task": dict(kept_by_task),
         "whitecircle_weight": wc_weight,
         "whitecircle_summary": wc_summary,
+        "vision_judge_weight": vj_weight,
+        "vision_judge_summary": vj_summary,
     }
     stats_path = args.output_jsonl.with_suffix(".stats.json")
     stats_path.write_text(json.dumps(stats, indent=2), encoding="utf-8")

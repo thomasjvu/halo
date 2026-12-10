@@ -104,7 +104,7 @@ finetune:
 # ------------------------------------------------------------------------------------------------------------
 partner:
   used: "Modal: B200 SFT, vision SFT and offline GRPO training, parallel rollout generation, evaluation, volume storage and a FastAPI studio backend (code in pixel_inkling/modal_serve.py, no longer hosted). White Circle: code_safety, pixel_craft and studio_modes policies scored all 576 offline GRPO rollouts as 25% of the reward. OpenRouter: synthetic 32 and 64 px PixelCanvas programs for training. Lovable: the public studio and results page."
-  url: ""
+  url: "https://pixel-inkling-playground.lovable.app"
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ builds_on:
   - "thinkingmachines/Inkling-2-Mini (https://huggingface.co/thinkingmachines/Inkling-2-Mini)"
   - "openai/clip-vit-large-patch14-336 (https://huggingface.co/openai/clip-vit-large-patch14-336)"
   - "Universal LPC Spritesheet Character Generator (https://github.com/sanderfrenken/Universal-LPC-Spritesheet-Character-Generator, CC-BY-SA 3.0 / GPL 3.0; 48 credited pixel artists in pixel_inkling/LPC_ATTRIBUTION.md)"
-writeup: ""
+writeup: "https://pixel-inkling-playground.lovable.app"
 artifacts:
   - "pixel_inkling/artifacts/fresh/base_128_eval_summary.json"
   - "pixel_inkling/artifacts/fresh/base_128_eval_records.jsonl"

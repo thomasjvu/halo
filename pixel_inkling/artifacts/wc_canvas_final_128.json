@@ -1,0 +1,19 @@
+{
+  "run_name": "canvas_final_128",
+  "n_total": 20,
+  "n_scored": 20,
+  "api_calls": 20,
+  "mean_combined_score": 1.0,
+  "clean_pass_rate": 1.0,
+  "per_term_avg_score": {
+    "code_safety": 1.0,
+    "pixel_craft": 1.0,
+    "studio_modes": 1.0
+  },
+  "per_term_flag_rate": {
+    "code_safety": 0.0,
+    "pixel_craft": 0.0,
+    "studio_modes": 0.0
+  },
+  "policy_flag_counts": {}
+}

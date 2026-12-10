@@ -1,0 +1,56 @@
+{
+  "model": "/mnt/halo/checkpoints/pixel-inkling-v2-final",
+  "adapter": "",
+  "seeds": [
+    42
+  ],
+  "reasoning_effort": "low",
+  "overall": {
+    "count": 20.0,
+    "exec_ok_pct": 100.0,
+    "hit_limit_pct": 0.0,
+    "avg_ops": 69.0,
+    "avg_colors": 12.3,
+    "craft_score": 0.9369,
+    "clip_score_valid": 0.5646,
+    "clip_score_all": 0.5646,
+    "composite_score": 0.7633
+  },
+  "by_resolution": {
+    "128x128": {
+      "count": 20.0,
+      "exec_ok_pct": 100.0,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 69.0,
+      "avg_colors": 12.3,
+      "craft_score": 0.9369,
+      "clip_score_valid": 0.5646,
+      "clip_score_all": 0.5646,
+      "composite_score": 0.7633
+    }
+  },
+  "by_category": {
+    "128_boss": {
+      "count": 10.0,
+      "exec_ok_pct": 100.0,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 41.8,
+      "avg_colors": 11.2,
+      "craft_score": 0.9689,
+      "clip_score_valid": 0.585,
+      "clip_score_all": 0.585,
+      "composite_score": 0.7832
+    },
+    "128_scene": {
+      "count": 10.0,
+      "exec_ok_pct": 100.0,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 96.1,
+      "avg_colors": 13.4,
+      "craft_score": 0.9048,
+      "clip_score_valid": 0.5442,
+      "clip_score_all": 0.5442,
+      "composite_score": 0.7435
+    }
+  }
+}

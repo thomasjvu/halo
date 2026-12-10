@@ -1,0 +1,91 @@
+{
+  "model": "thinkingmachines/Inkling-2-Mini",
+  "adapter": "",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "reasoning_effort": "low",
+  "overall": {
+    "count": 165.0,
+    "exec_ok_pct": 58.79,
+    "hit_limit_pct": 44.85,
+    "avg_ops": 18.9,
+    "avg_colors": 6.8,
+    "craft_score": 0.5839,
+    "clip_score_valid": 0.6991,
+    "clip_score_all": 0.411,
+    "composite_score": 0.4982
+  },
+  "by_resolution": {
+    "32x32": {
+      "count": 75.0,
+      "exec_ok_pct": 84.0,
+      "hit_limit_pct": 14.67,
+      "avg_ops": 24.2,
+      "avg_colors": 8.9,
+      "craft_score": 0.8373,
+      "clip_score_valid": 0.7009,
+      "clip_score_all": 0.5888,
+      "composite_score": 0.7136
+    },
+    "64x64": {
+      "count": 90.0,
+      "exec_ok_pct": 37.78,
+      "hit_limit_pct": 70.0,
+      "avg_ops": 14.4,
+      "avg_colors": 5.1,
+      "craft_score": 0.3727,
+      "clip_score_valid": 0.6957,
+      "clip_score_all": 0.2628,
+      "composite_score": 0.3188
+    }
+  },
+  "by_category": {
+    "32_creature": {
+      "count": 6.0,
+      "exec_ok_pct": 100.0,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 28.5,
+      "avg_colors": 8.2,
+      "craft_score": 0.9992,
+      "clip_score_valid": 0.8154,
+      "clip_score_all": 0.8154,
+      "composite_score": 0.9074
+    },
+    "32_item": {
+      "count": 69.0,
+      "exec_ok_pct": 82.61,
+      "hit_limit_pct": 15.94,
+      "avg_ops": 23.9,
+      "avg_colors": 8.9,
+      "craft_score": 0.8233,
+      "clip_score_valid": 0.6888,
+      "clip_score_all": 0.569,
+      "composite_score": 0.6967
+    },
+    "64_landscape": {
+      "count": 45.0,
+      "exec_ok_pct": 17.78,
+      "hit_limit_pct": 88.89,
+      "avg_ops": 8.0,
+      "avg_colors": 3.6,
+      "craft_score": 0.1764,
+      "clip_score_valid": 0.6221,
+      "clip_score_all": 0.1106,
+      "composite_score": 0.1438
+    },
+    "64_sprite": {
+      "count": 45.0,
+      "exec_ok_pct": 57.78,
+      "hit_limit_pct": 51.11,
+      "avg_ops": 20.7,
+      "avg_colors": 6.5,
+      "craft_score": 0.569,
+      "clip_score_valid": 0.7184,
+      "clip_score_all": 0.4151,
+      "composite_score": 0.4938
+    }
+  }
+}

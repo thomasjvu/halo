@@ -1,0 +1,24 @@
+{
+  "model": "thinkingmachines/Inkling-2-Mini",
+  "adapter": null,
+  "sheet4dir": {
+    "n": 20,
+    "exec_ok_rate": 0.0,
+    "mean_craft": 0.0,
+    "mean_walk_motion": 0.0,
+    "mean_dir_distinctness": 0.0,
+    "mean_clip_all": 0.0
+  },
+  "animate": {
+    "n": 20,
+    "exec_ok_rate": 0.15,
+    "mean_craft": 0.9786,
+    "mean_motion": 0.1287,
+    "mean_clip_all": 0.0989
+  },
+  "general_qa": {
+    "n": 30,
+    "correct": 30,
+    "accuracy": 1.0
+  }
+}

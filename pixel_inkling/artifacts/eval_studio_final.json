@@ -1,0 +1,30 @@
+{
+  "model": "/mnt/halo/checkpoints/pixel-inkling-v2-final",
+  "adapter": null,
+  "sheet4dir": {
+    "n": 20,
+    "exec_ok_rate": 0.3,
+    "mean_craft": 0.992,
+    "mean_walk_motion": 0.1003,
+    "mean_dir_distinctness": 0.0383,
+    "mean_clip_all": 0.2014
+  },
+  "lpc_rig": {
+    "n": 20,
+    "exec_ok_rate": 0.65,
+    "mean_vfx_ops": 13.85,
+    "mean_clip_all": 0.4319
+  },
+  "animate": {
+    "n": 20,
+    "exec_ok_rate": 0.9,
+    "mean_craft": 0.9968,
+    "mean_motion": 0.0663,
+    "mean_clip_all": 0.5832
+  },
+  "general_qa": {
+    "n": 30,
+    "correct": 29,
+    "accuracy": 0.9667
+  }
+}

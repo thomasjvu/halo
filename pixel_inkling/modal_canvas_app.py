@@ -766,6 +766,8 @@ def eval_visual_refine(
     model: str = "thinkingmachines/Inkling-2-Mini",
     adapter: str = "",
     max_items: int = 55,
+    batch_size: int = 8,
+    max_new_tokens: int = 1536,
 ) -> None:
     _ensure_dirs()
     cmd = [
@@ -780,6 +782,10 @@ def eval_visual_refine(
         f"/mnt/halo/evals/{run_name}",
         "--max_items",
         str(max_items),
+        "--batch_size",
+        str(batch_size),
+        "--max_new_tokens",
+        str(max_new_tokens),
     ]
     if adapter:
         cmd.extend(["--adapter", adapter])
@@ -1010,6 +1016,121 @@ def sample_offline_grpo(
         cmd.extend(["--whitecircle_config", whitecircle_config])
     _run(cmd)
     volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=2 * 3600,
+)
+def sample_offline_grpo_shard(
+    shard_idx: int,
+    num_shards: int,
+    model_path: str,
+    train_jsonl: str,
+    shards_dir: str,
+    num_prompts: int = 96,
+    group_size: int = 6,
+    prompts_per_batch: int = 4,
+) -> str:
+    _ensure_dirs()
+    raw_out = f"{shards_dir}/raw_shard_{shard_idx:02d}.jsonl"
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.canvas_grpo_sampler",
+        "--model",
+        model_path,
+        "--train_jsonl",
+        train_jsonl,
+        "--output_jsonl",
+        raw_out,
+        "--raw_output_jsonl",
+        raw_out,
+        "--num_prompts",
+        str(num_prompts),
+        "--group_size",
+        str(group_size),
+        "--prompts_per_batch",
+        str(prompts_per_batch),
+        "--shard_idx",
+        str(shard_idx),
+        "--num_shards",
+        str(num_shards),
+    ]
+    _run(cmd)
+    volume.commit()
+    return raw_out
+
+
+@app.function(
+    image=gpu_image,
+    cpu=4,
+    memory=16384,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name("whitecircle-secret")],
+    timeout=3600,
+)
+def merge_and_score_offline_grpo(
+    shards_dir: str = "/mnt/halo/data/pixel_canvas_v1/grpo_shards",
+    output_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl",
+    group_size: int = 6,
+    whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
+    whitecircle_weight: float = 0.25,
+) -> None:
+    volume.reload()
+    cmd = [
+        "python",
+        "-m",
+        "pixel_inkling.canvas_grpo_sampler",
+        "--merge_raw_dir",
+        shards_dir,
+        "--output_jsonl",
+        output_jsonl,
+        "--group_size",
+        str(group_size),
+        "--whitecircle_weight",
+        str(whitecircle_weight),
+    ]
+    if whitecircle_config:
+        cmd.extend(["--whitecircle_config", whitecircle_config])
+    _run(cmd)
+    volume.commit()
+
+
+@app.function(
+    image=gpu_image,
+    cpu=2,
+    memory=4096,
+    timeout=3 * 3600,
+)
+def sample_offline_grpo_parallel(
+    model_path: str = "/mnt/halo/checkpoints/inkling2-mini-studio-vlm-merged",
+    train_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/train_unified_sft.jsonl",
+    output_jsonl: str = "/mnt/halo/data/pixel_canvas_v1/offline_grpo_train.jsonl",
+    shards_dir: str = "/mnt/halo/data/pixel_canvas_v1/grpo_shards",
+    num_prompts: int = 96,
+    group_size: int = 6,
+    prompts_per_batch: int = 4,
+    num_shards: int = 4,
+    whitecircle_config: str = "/mnt/halo/data/pixel_canvas_v1/whitecircle_policies_resolved.json",
+    whitecircle_weight: float = 0.25,
+) -> None:
+    args_list = [
+        (i, num_shards, model_path, train_jsonl, shards_dir, num_prompts, group_size, prompts_per_batch)
+        for i in range(num_shards)
+    ]
+    outputs = list(sample_offline_grpo_shard.starmap(args_list))
+    print(f"All {num_shards} parallel B200 shards finished: {outputs}", flush=True)
+    merge_and_score_offline_grpo.remote(
+        shards_dir=shards_dir,
+        output_jsonl=output_jsonl,
+        group_size=group_size,
+        whitecircle_config=whitecircle_config,
+        whitecircle_weight=whitecircle_weight,
+    )
 
 
 @app.function(

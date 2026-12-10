@@ -220,13 +220,13 @@ def _stratified_sample(rows: list[dict[str, Any]], num_prompts: int, seed: int) 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sample scored Offline GRPO rollouts for PixelCanvas + White Circle.")
-    parser.add_argument("--model", type=str, required=True)
+    parser.add_argument("--model", type=str, default="")
     parser.add_argument("--adapter", type=str, default="")
-    parser.add_argument("--train_jsonl", type=Path, required=True)
+    parser.add_argument("--train_jsonl", type=Path, default=None)
     parser.add_argument("--output_jsonl", type=Path, required=True)
     parser.add_argument("--num_prompts", type=int, default=96)
     parser.add_argument("--group_size", type=int, default=6)
-    parser.add_argument("--prompts_per_batch", type=int, default=2)
+    parser.add_argument("--prompts_per_batch", type=int, default=4)
     parser.add_argument("--temperature", type=float, default=0.85)
     parser.add_argument("--max_new_tokens", type=int, default=2048)
     parser.add_argument("--reasoning_effort", type=str, default="low")
@@ -234,92 +234,173 @@ def main() -> None:
     parser.add_argument("--whitecircle_weight", type=float, default=0.25)
     parser.add_argument("--whitecircle_concurrency", type=int, default=3)
     parser.add_argument("--seed", type=int, default=200)
+    parser.add_argument("--shard_idx", type=int, default=0)
+    parser.add_argument("--num_shards", type=int, default=1)
+    parser.add_argument("--raw_output_jsonl", type=Path, default=None)
+    parser.add_argument("--merge_raw_dir", type=Path, default=None)
     args = parser.parse_args()
 
-    rows = [json.loads(ln) for ln in args.train_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    selected = _stratified_sample(rows, args.num_prompts, args.seed)
-    task_counts = defaultdict(int)
-    for r in selected:
-        task_counts[r.get("task", "static")] += 1
-    print(f"Selected {len(selected)} prompts across tasks: {dict(task_counts)}", flush=True)
-
-    model, tokenizer = load_inkling_model(args.model, adapter_path=args.adapter or None)
-    scorer = CLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
-
-    # Phase 1: Generate all rollouts & compute deterministic sandbox + craft + CLIP rewards on GPU
     raw_groups: list[dict[str, Any]] = []
-    ppb = max(1, int(args.prompts_per_batch))
     exec_ok_total = 0
     total_rollouts = 0
     clip_vals: list[float] = []
 
-    for batch_start in range(0, len(selected), ppb):
-        batch_rows = selected[batch_start : batch_start + ppb]
-        prompt_msgs_batch: list[list[dict[str, str]]] = []
-        expanded_msgs: list[list[dict[str, str]]] = []
-
-        for row in batch_rows:
-            pmsgs = _extract_prompt_msgs(row)
-            prompt_msgs_batch.append(pmsgs)
-            for _ in range(args.group_size):
-                expanded_msgs.append(pmsgs)
-
-        batch_max_tokens = (
-            max(args.max_new_tokens, 2800) if any(int(r.get("width", 64)) >= 128 for r in batch_rows) else args.max_new_tokens
+    if args.merge_raw_dir is not None:
+        shard_files = sorted(args.merge_raw_dir.glob("raw_shard_*.jsonl"))
+        if not shard_files:
+            raise FileNotFoundError(f"No raw_shard_*.jsonl files found in {args.merge_raw_dir}")
+        for sf in shard_files:
+            for ln in sf.read_text(encoding="utf-8").splitlines():
+                if not ln.strip():
+                    continue
+                grp = json.loads(ln)
+                raw_groups.append(grp)
+                for it in grp["items"]:
+                    total_rollouts += 1
+                    if it.get("exec_ok"):
+                        exec_ok_total += 1
+                    if it.get("clip") is not None:
+                        clip_vals.append(float(it["clip"]))
+        selected_count = len(raw_groups)
+        print(
+            f"Merged {selected_count} prompt groups ({total_rollouts} rollouts, "
+            f"exec_ok={exec_ok_total}/{total_rollouts}) from {len(shard_files)} shards.",
+            flush=True,
         )
-        try:
-            gen_texts = _generate_messages_batch(
-                model=model,
-                tokenizer=tokenizer,
-                prompt_msgs_list=expanded_msgs,
-                seed=args.seed + batch_start * 100,
-                max_new_tokens=batch_max_tokens,
-                temperature=args.temperature,
-                reasoning_effort=args.reasoning_effort,
+    else:
+        if args.train_jsonl is None or not args.model:
+            raise ValueError("--model and --train_jsonl are required unless --merge_raw_dir is set.")
+        rows = [json.loads(ln) for ln in args.train_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        selected_all = _stratified_sample(rows, args.num_prompts, args.seed)
+        selected = (
+            selected_all[args.shard_idx :: args.num_shards]
+            if args.num_shards > 1
+            else selected_all
+        )
+        selected_count = len(selected)
+        task_counts = defaultdict(int)
+        for r in selected:
+            task_counts[r.get("task", "static")] += 1
+        print(
+            f"[shard {args.shard_idx}/{args.num_shards}] Selected {selected_count} prompts across tasks: {dict(task_counts)}",
+            flush=True,
+        )
+
+        model, tokenizer = load_inkling_model(args.model, adapter_path=args.adapter or None)
+        scorer = CLIPScorer(device="cuda" if torch.cuda.is_available() else "cpu")
+
+        # Build dynamic batches: use prompts_per_batch=4 for normal tasks, cap at 2 for long edit/128px prompts
+        batches: list[list[dict[str, Any]]] = []
+        cur: list[dict[str, Any]] = []
+        cur_cap = max(1, int(args.prompts_per_batch))
+        for r in selected:
+            is_heavy = r.get("task") == "edit" or int(r.get("width", 64)) >= 128
+            cap = min(cur_cap, 2) if is_heavy else cur_cap
+            if cur and (len(cur) >= cap or (cur[0].get("task") != r.get("task"))):
+                batches.append(cur)
+                cur = []
+            cur.append(r)
+        if cur:
+            batches.append(cur)
+
+        if args.raw_output_jsonl is not None:
+            args.raw_output_jsonl.parent.mkdir(parents=True, exist_ok=True)
+            args.raw_output_jsonl.write_text("", encoding="utf-8")
+
+        done = 0
+        for b_idx, batch_rows in enumerate(batches):
+            prompt_msgs_batch: list[list[dict[str, str]]] = []
+            expanded_msgs: list[list[dict[str, str]]] = []
+
+            for row in batch_rows:
+                pmsgs = _extract_prompt_msgs(row)
+                prompt_msgs_batch.append(pmsgs)
+                for _ in range(args.group_size):
+                    expanded_msgs.append(pmsgs)
+
+            batch_max_tokens = (
+                max(args.max_new_tokens, 2600)
+                if any(int(r.get("width", 64)) >= 128 for r in batch_rows)
+                else args.max_new_tokens
             )
-        except torch.cuda.OutOfMemoryError:
-            torch.cuda.empty_cache()
-            gen_texts = []
-            for p_idx, pmsgs in enumerate(prompt_msgs_batch):
-                row_tokens = max(args.max_new_tokens, 2800) if int(batch_rows[p_idx].get("width", 64)) >= 128 else args.max_new_tokens
-                sub = _generate_messages_batch(
+            try:
+                gen_texts = _generate_messages_batch(
                     model=model,
                     tokenizer=tokenizer,
-                    prompt_msgs_list=[pmsgs] * args.group_size,
-                    seed=args.seed + (batch_start + p_idx) * 100,
-                    max_new_tokens=row_tokens,
+                    prompt_msgs_list=expanded_msgs,
+                    seed=args.seed + args.shard_idx * 10000 + b_idx * 100,
+                    max_new_tokens=batch_max_tokens,
                     temperature=args.temperature,
                     reasoning_effort=args.reasoning_effort,
                 )
-                gen_texts.extend(sub)
+            except torch.cuda.OutOfMemoryError:
                 torch.cuda.empty_cache()
-        torch.cuda.empty_cache()
+                gen_texts = []
+                for p_idx, pmsgs in enumerate(prompt_msgs_batch):
+                    row_tokens = (
+                        max(args.max_new_tokens, 2600)
+                        if int(batch_rows[p_idx].get("width", 64)) >= 128
+                        else args.max_new_tokens
+                    )
+                    sub = _generate_messages_batch(
+                        model=model,
+                        tokenizer=tokenizer,
+                        prompt_msgs_list=[pmsgs] * args.group_size,
+                        seed=args.seed + args.shard_idx * 10000 + (b_idx * 10 + p_idx) * 100,
+                        max_new_tokens=row_tokens,
+                        temperature=args.temperature,
+                        reasoning_effort=args.reasoning_effort,
+                    )
+                    gen_texts.extend(sub)
+                    torch.cuda.empty_cache()
+            torch.cuda.empty_cache()
 
-        for p_idx, row in enumerate(batch_rows):
-            group_texts = gen_texts[p_idx * args.group_size : (p_idx + 1) * args.group_size]
-            pmsgs = prompt_msgs_batch[p_idx]
-            items = []
-            for gtext in group_texts:
-                ok, base_r, cval = _score_deterministic_and_clip(row, gtext, scorer)
-                total_rollouts += 1
-                if ok:
-                    exec_ok_total += 1
-                if cval is not None:
-                    clip_vals.append(cval)
-                items.append({"text": gtext, "exec_ok": ok, "base_reward": base_r, "clip": cval})
-            raw_groups.append({"row": row, "prompt": pmsgs, "items": items})
+            batch_groups: list[dict[str, Any]] = []
+            for p_idx, row in enumerate(batch_rows):
+                group_texts = gen_texts[p_idx * args.group_size : (p_idx + 1) * args.group_size]
+                pmsgs = prompt_msgs_batch[p_idx]
+                items = []
+                for gtext in group_texts:
+                    ok, base_r, cval = _score_deterministic_and_clip(row, gtext, scorer)
+                    total_rollouts += 1
+                    if ok:
+                        exec_ok_total += 1
+                    if cval is not None:
+                        clip_vals.append(cval)
+                    items.append({"text": gtext, "exec_ok": ok, "base_reward": base_r, "clip": cval})
+                grp = {
+                    "row": {
+                        "id": row.get("id", ""),
+                        "task": row.get("task", "static"),
+                        "width": int(row["width"]),
+                        "height": int(row["height"]),
+                    },
+                    "prompt": pmsgs,
+                    "items": items,
+                }
+                raw_groups.append(grp)
+                batch_groups.append(grp)
 
-        done = min(batch_start + ppb, len(selected))
-        if done % 12 == 0 or done == len(selected):
+            if args.raw_output_jsonl is not None:
+                with args.raw_output_jsonl.open("a", encoding="utf-8") as rf:
+                    for grp in batch_groups:
+                        rf.write(json.dumps(grp, ensure_ascii=False) + "\n")
+
+            done += len(batch_rows)
             print(
-                f"[gen {done}/{len(selected)}] exec_ok={exec_ok_total}/{total_rollouts} "
+                f"[shard {args.shard_idx}/{args.num_shards} | {done}/{selected_count}] "
+                f"task={batch_rows[0].get('task', 'static')} exec_ok={exec_ok_total}/{total_rollouts} "
                 f"mean_clip={np.mean(clip_vals) if clip_vals else 0.0:.4f}",
                 flush=True,
             )
 
-    # Free GPU memory before optional async White Circle API scoring
-    del model
-    torch.cuda.empty_cache()
+        # Free GPU memory before optional async White Circle API scoring
+        del model
+        torch.cuda.empty_cache()
+
+        if args.raw_output_jsonl is not None:
+            print(f"[shard {args.shard_idx}/{args.num_shards}] Saved raw rollouts to {args.raw_output_jsonl}", flush=True)
+            return
 
     # Phase 2: Optional White Circle Policy API scoring via Halo's native WhiteCircleScorer
     wc_summary: dict[str, Any] | None = None
@@ -384,7 +465,7 @@ def main() -> None:
             kept_by_task[grp["row"].get("task", "static")] += 1
 
     stats = {
-        "num_prompts": len(selected),
+        "num_prompts": selected_count,
         "group_size": args.group_size,
         "total_rollouts": total_rollouts,
         "exec_ok_rate": round(exec_ok_total / max(1, total_rollouts), 4),

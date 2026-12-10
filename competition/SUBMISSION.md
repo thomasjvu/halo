@@ -22,7 +22,7 @@ Measured on `1× B200` inside the Halo `1.3.0` image on 55 disjoint frozen promp
 - **Executable validity (`exec_ok_pct`, `n=165`):** `58.79%` → **`96.36%`**
 - **Truncation rate (`hit_limit_pct`, `n=165`):** `44.85%` → **`4.24%`**
 - **CLIP ViT-L/14-336 (`clip_score_all`, `n=165`):** `0.4110` → **`0.6459`**
-- **Craft score (`n=165`):** `0.5794` → **`0.9546`**
+- **Craft score (`n=165`):** `0.5839` → **`0.9546`**
 - **White Circle 10-policy clean pass (`n=165`):** `0.5697` → **`0.9576`**
 - **`32×32` composite (`n=75`):** `0.7136` → **`0.8369`**
 - **`64×64` sprite composite (`n=45`):** `0.4938` → **`0.8198`**

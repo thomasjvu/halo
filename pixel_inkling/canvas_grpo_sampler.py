@@ -538,10 +538,12 @@ def main() -> None:
                                     ],
                                 },
                             ],
-                            max_completion_tokens=100,
+                            # Reasoning tokens count against this budget, so a small cap returns empty content.
+                            max_completion_tokens=2000,
+                            reasoning_effort="low",
                             response_format={"type": "json_object"},
                         )
-                        val = float(json.loads(resp.choices[0].message.content or "{}").get("score", 5.0))
+                        val = float(json.loads(resp.choices[0].message.content or "")["score"])
                         norm = max(0.0, min(1.0, val / 10.0))
                     except Exception:
                         errs[0] += 1
@@ -552,6 +554,8 @@ def main() -> None:
             tasks = [one_item(g, it) for g in raw_groups for it in g["items"]]
             print(f"Scoring {len(tasks)} rollouts via Multimodal Vision Judge ({args.vision_judge_model})...", flush=True)
             await asyncio.gather(*tasks)
+            if errs[0] > 0.05 * len(tasks):
+                raise RuntimeError(f"Vision judge failed on {errs[0]}/{len(tasks)} rollouts; refusing to blend its reward.")
             return {
                 "model": args.vision_judge_model,
                 "n_valid_scored": len(scored_vals),

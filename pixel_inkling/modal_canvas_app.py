@@ -600,6 +600,7 @@ def eval_canvas(
 ) -> None:
     from pixel_inkling.canvas_prompts import generate_prompt_bank
 
+    volume.reload()
     _ensure_dirs()
     eval_path = Path(eval_data)
     if not eval_path.exists():
@@ -652,7 +653,9 @@ def eval_studio_modes(
     model: str = "thinkingmachines/Inkling-2-Mini",
     batch_size: int = 20,
     seed: int = 42,
+    data_dir: str = "/mnt/halo/data/pixel_canvas_v1",
 ) -> None:
+    volume.reload()
     _ensure_dirs()
     out_dir = f"/mnt/halo/evals/{run_name}_studio"
     cmd = [
@@ -662,7 +665,7 @@ def eval_studio_modes(
         "--model",
         model,
         "--data_dir",
-        "/mnt/halo/data/pixel_canvas_v1",
+        data_dir,
         "--output_dir",
         out_dir,
         "--batch_size",
@@ -727,6 +730,7 @@ def train_vlm_refine_sft(
 ) -> None:
     from transformers import AutoProcessor
 
+    volume.reload()
     _ensure_dirs()
     mp = Path(model_path)
     if mp.exists() and not (mp / "preprocessor_config.json").exists():
@@ -809,6 +813,7 @@ def merge_lora(
     from peft import PeftModel
     from transformers import AutoModelForImageTextToText, AutoProcessor, AutoTokenizer
 
+    volume.reload()
     _ensure_dirs()
     ap = Path(adapter_path)
     if not (ap / "adapter_config.json").exists():
@@ -918,6 +923,7 @@ def score_eval_whitecircle(
     from pixel_inkling.canvas_prompts import CANVAS_SYSTEM_PROMPT, build_canvas_user_prompt
     from pixel_inkling.whitecircle_scorer import score_conversations_sync
 
+    volume.reload()
     eval_dir = Path(f"/mnt/halo/evals/{run_name}")
     gen_path = eval_dir / "eval_records.jsonl"
     if not gen_path.exists():
@@ -1036,6 +1042,7 @@ def sample_offline_grpo_shard(
     prompts_per_batch: int = 4,
     v3_reward: bool = False,
 ) -> str:
+    volume.reload()
     _ensure_dirs()
     raw_out = f"{shards_dir}/raw_shard_{shard_idx:02d}.jsonl"
     cmd = [
@@ -1163,6 +1170,7 @@ def train_offline_grpo(
     output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-canvas-offline-grpo",
     learning_rate: float = 1.0e-5,
 ) -> None:
+    volume.reload()
     _ensure_dirs()
     src_cfg = Path("/workspace/pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml").read_text(encoding="utf-8")
     run_cfg = Path("/mnt/halo/tmp/run_canvas_grpo.yaml")
@@ -1341,3 +1349,93 @@ def run_blinded_arena(
         "--judge_model", judge_model,
     ])
     volume.commit()
+
+
+@app.function(
+    image=cpu_image,
+    cpu=1,
+    memory=2048,
+    volumes={"/mnt/halo": volume},
+    timeout=24 * 3600,
+)
+def run_v3_chain(num_prompts: int = 192, num_shards: int = 8, vision_judge_weight: float = 0.30) -> None:
+    """Run v3 from the Stage-1 adapter to the merged Offline GRPO model.
+
+    A stage whose marker exists is skipped, so a rerun continues after the last finished stage. The
+    result is not written to `pixel-inkling-v3-final`, the path serving auto-loads: promote it there
+    only after it beats v2 on the eval.
+    """
+    ckpt = "/mnt/halo/checkpoints"
+    data = "/mnt/halo/data/pixel_canvas_v1"
+    sft_adapter = f"{ckpt}/inkling2-mini-v3-sft"
+    sft_merged = f"{ckpt}/inkling2-mini-v3-sft-merged"
+    vlm_adapter = f"{ckpt}/inkling2-mini-v3-vlm"
+    vlm_merged = f"{ckpt}/inkling2-mini-v3-vlm-merged"
+    grpo_data = f"{data}/offline_grpo_train_v3.jsonl"
+    grpo_adapter = f"{ckpt}/inkling2-mini-v3-grpo"
+    grpo_merged = f"{ckpt}/inkling2-mini-v3-grpo-merged"
+    stages = [
+        ("merge_sft", merge_lora, {"adapter_path": sft_adapter, "output_dir": sft_merged}),
+        (
+            "train_vlm",
+            train_vlm_refine_sft,
+            {"model_path": sft_merged, "dataset_path": f"{data}/train_vlm_refine_v3.jsonl", "output_dir": vlm_adapter},
+        ),
+        ("merge_vlm", merge_lora, {"adapter_path": vlm_adapter, "output_dir": vlm_merged, "base_model": sft_merged}),
+        (
+            "sample_grpo",
+            sample_offline_grpo_parallel,
+            {
+                "model_path": vlm_merged,
+                "train_jsonl": f"{data}/train_golden_v3_sft.jsonl",
+                "output_jsonl": grpo_data,
+                "shards_dir": f"{data}/grpo_shards_v3",
+                "num_prompts": num_prompts,
+                "num_shards": num_shards,
+                "v3_reward": True,
+                "vision_judge_weight": vision_judge_weight,
+            },
+        ),
+        (
+            "train_grpo",
+            train_offline_grpo,
+            {"model_path": vlm_merged, "dataset_path": grpo_data, "output_dir": grpo_adapter},
+        ),
+        ("merge_grpo", merge_lora, {"adapter_path": grpo_adapter, "output_dir": grpo_merged, "base_model": vlm_merged}),
+    ]
+    markers = Path(f"{ckpt}/.v3_chain")
+    for name, stage, kwargs in stages:
+        volume.reload()
+        marker = markers / name
+        if marker.exists():
+            print(f"[v3 chain] skip {name} (done)", flush=True)
+            continue
+        print(f"[v3 chain] start {name}", flush=True)
+        stage.remote(**kwargs)
+        markers.mkdir(parents=True, exist_ok=True)
+        marker.write_text("done\n", encoding="utf-8")
+        volume.commit()
+        print(f"[v3 chain] done {name}", flush=True)
+
+
+@app.function(image=cpu_image, cpu=1, memory=2048, timeout=6 * 3600)
+def run_fresh_eval(label: str, model: str, seeds: str = "42,43,44") -> None:
+    """Score one model on the training-disjoint banks: 32/64, 128, studio modes, then White Circle."""
+    fresh = "/mnt/halo/data/pixel_canvas_v1/fresh_eval"
+    runs = {f"fresh_{label}": "eval_prompts.jsonl", f"fresh_{label}_128": "eval_128_prompts.jsonl"}
+    calls = [
+        eval_canvas.spawn(run_name=run, model=model, eval_data=f"{fresh}/{bank}", seeds=seeds, batch_size=20)
+        for run, bank in runs.items()
+    ]
+    calls.append(eval_studio_modes.spawn(run_name=f"fresh_{label}", model=model, data_dir=fresh))
+    for call in calls:
+        call.get()
+    for run in runs:
+        score_eval_whitecircle.remote(run_name=run)
+
+
+@app.local_entrypoint()
+def fresh_eval_suite(models: str) -> None:
+    """`models` is `label=path,label=path`; each model is evaluated in parallel."""
+    pairs = [entry.split("=", 1) for entry in models.split(",")]
+    list(run_fresh_eval.starmap(pairs))

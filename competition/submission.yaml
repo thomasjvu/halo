@@ -61,7 +61,7 @@ result:
     - {label: "overall exec_ok_pct (n=165)", baseline: 58.79, value: 96.36}
     - {label: "overall hit_limit_pct (lower is better, n=165)", baseline: 44.85, value: 4.24}
     - {label: "overall clip_score_all (n=165)", baseline: 0.4110, value: 0.6459}
-    - {label: "overall craft_score (n=165)", baseline: 0.5794, value: 0.9546}
+    - {label: "overall craft_score (n=165)", baseline: 0.5839, value: 0.9546}
     - {label: "White Circle 10-policy clean_pass_rate (32/64, n=165)", baseline: 0.5697, value: 0.9576}
     - {label: "32x32 composite (n=75)", baseline: 0.7136, value: 0.8369}
     - {label: "64x64 sprite composite (n=45)", baseline: 0.4938, value: 0.8198}
@@ -91,7 +91,7 @@ finetune:
   recipe: "pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml"
   command: "python scripts/training/sft.py pixel_inkling/configs/inkling2_mini_canvas_sft.yaml --report_to=none && python scripts/training/sft.py pixel_inkling/configs/inkling2_mini_vlm_refine_sft.yaml --report_to=none && python scripts/training/grpo/offline.py pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml --report_to=none"
   dataset: "thomasjvu/pixel-inkling-canvas-v1"
-  dataset_code: "pixel_inkling/canvas_synth.py"
+  dataset_code: "pixel_inkling/canvas_synthesizer.py"
   generated_with:
     - "OpenRouter: google/gemini-3.8-flash"
     - "OpenRouter: google/gemini-3.7-flash"

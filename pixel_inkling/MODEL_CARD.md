@@ -39,7 +39,7 @@ Instead of emitting brittle 1D raster scanlines (`PX1` row-RLE, which collapsed 
 | **Truncation / Token-Limit Hits** | 44.85% | 20.00% | **4.24%** | **-40.61 pts (10.6× drop)** |
 | **White Circle Clean Pass (`165/165`)** | 56.97% (76 flags) | 81.82% (30 flags) | **95.76% (7 flags, 0 safety/stub)** | **+38.79 pts** |
 | **CLIP ViT-L/14-336 (`clip_score_all`)** | 0.4110 | 0.5978 | **0.6459** | **+0.2349 (+57.2%)** |
-| **Pixel Craft Score** | 0.5794 | 0.8380 | **0.9546** | **+0.3752 (+64.8%)** |
+| **Pixel Craft Score** | 0.5839 | 0.8442 | **0.9546** | **+0.3707 (+63.5%)** |
 | `32×32` Composite / `exec_ok` (`n=75`) | 0.7136 / 84.00% | 0.8477 / 100.00% | **0.8369 / 100.00%** | +0.1233 / +16.00 pts |
 | `64×64` Sprite Composite / `exec_ok` (`n=45`) | 0.4938 / 57.78% | 0.7080 / 82.22% | **0.8198 / 97.78%** | **+0.3260 / +40.00 pts** |
 | `64×64` Landscape Composite / `exec_ok` (`n=45`) | 0.1438 / 17.78% | 0.5259 / 62.22% | **0.7264 / 88.89% (5.05×)** | **+0.5826 / +71.11 pts** |

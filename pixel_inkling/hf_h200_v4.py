@@ -6,7 +6,8 @@ and selective colored outlines) via:
   Stage 1: Cohesive Artist Text SFT (Visual-Loop v4 dataset + studio replay)
   Stage 2: Native Multimodal Vision Self-Refinement SFT (Halo SFT-VLM)
   Stage 3: Aesthetic-VLM (35%) + White Circle (25%) + CLIP (25%) + Craft (15%) Offline GRPO
-  Stage 4: Full fresh non-overlapping eval (128px, 32/64px, studio modes, + Aesthetic VLM score)
+  Stage 4: Fresh non-overlapping eval (128px, 32/64px)
+Only the LoRA adapters are uploaded. `HF_GRPO_SAMPLES` names saved rollouts in the run repo to train Stage 3 on.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ from huggingface_hub import HfApi, hf_hub_download
 
 
 RUN_REPO = os.environ.get("HF_RUN_REPO", "thomasjvu/pixel-inkling-hf-runs")
-CANDIDATE_MODEL_REPO = os.environ.get("HF_CANDIDATE_REPO", "thomasjvu/pixel-inkling-v4-candidate")
 BASE_MODEL = "thinkingmachines/Inkling-2-Mini"
 START_MODEL = "thomasjvu/pixel-inkling-v2-mini"
 WORK_DIR = Path("/tmp/hf_v4")
@@ -51,20 +51,36 @@ def _upload(api: HfApi, local_dir: Path, path_in_repo: str) -> None:
     print(f"Uploaded {path_in_repo}", flush=True)
 
 
+def _find_adapter(adapter_dir: Path) -> Path:
+    if (adapter_dir / "adapter_config.json").exists():
+        return adapter_dir
+    ckpts = sorted(
+        [p for p in adapter_dir.glob("checkpoint-*") if (p / "adapter_config.json").exists()],
+        key=lambda p: int(p.name.split("-")[-1]),
+    )
+    if not ckpts:
+        raise FileNotFoundError(f"No LoRA checkpoint found in {adapter_dir}")
+    return ckpts[-1]
+
+
+def _save_adapter(api: HfApi, stage: str) -> None:
+    """Upload one stage's LoRA; the three of them rebuild the final model from `START_MODEL`."""
+    api.upload_folder(
+        repo_id=RUN_REPO,
+        repo_type="dataset",
+        folder_path=str(_find_adapter(WORK_DIR / "checkpoints" / stage)),
+        path_in_repo=f"v4/adapters/{stage}",
+        allow_patterns=["adapter_config.json", "adapter_model.safetensors"],
+    )
+    print(f"Uploaded {stage} adapter", flush=True)
+
+
 def _merge_lora(base_model_path: str, adapter_dir: Path, merged_dir: Path) -> Path:
     import torch
     from peft import PeftModel
     from transformers import AutoModelForImageTextToText, AutoProcessor, AutoTokenizer
 
-    ap = adapter_dir
-    if not (ap / "adapter_config.json").exists():
-        ckpts = sorted(
-            [p for p in ap.glob("checkpoint-*") if (p / "adapter_config.json").exists()],
-            key=lambda p: int(p.name.split("-")[-1]),
-        )
-        if not ckpts:
-            raise FileNotFoundError(f"No LoRA checkpoint found in {adapter_dir}")
-        ap = ckpts[-1]
+    ap = _find_adapter(adapter_dir)
     print(f"Merging LoRA {ap} into {base_model_path} -> {merged_dir}", flush=True)
     tok = AutoTokenizer.from_pretrained(base_model_path, trust_remote_code=True)
     model = AutoModelForImageTextToText.from_pretrained(
@@ -176,46 +192,53 @@ def stage3_aesthetic_grpo(api: HfApi, data_dir: Path, start_dir: Path) -> Path:
     out_jsonl = grpo_dir / "offline_grpo_v4.jsonl"
     sft_jsonl = data_dir / "train_v4_canvas_sft.jsonl"
 
-    _run(
-        [
-            sys.executable,
-            "-m",
-            "pixel_inkling.canvas_grpo_sampler",
-            "--model",
-            str(start_dir),
-            "--train_jsonl",
-            str(sft_jsonl),
-            "--output_jsonl",
-            str(out_jsonl),
-            "--num_prompts",
-            "64",
-            "--group_size",
-            "6",
-            "--prompts_per_batch",
-            "4",
-            "--max_new_tokens",
-            "2048",
-            "--temperature",
-            "0.85",
-            "--reasoning_effort",
-            "low",
-            "--vision_judge_weight",
-            "0.35",
-            "--vision_judge_model",
-            "gpt-5.4-mini",
-            "--vision_judge_concurrency",
-            "16",
-            "--whitecircle_config",
-            "pixel_inkling/whitecircle_policies_resolved.json",
-            "--whitecircle_weight",
-            "0.25",
-            "--whitecircle_concurrency",
-            "3",
-            "--seed",
-            "404",
-        ]
-    )
-    _upload(api, grpo_dir, "v4/grpo_v4")
+    saved = os.environ.get("HF_GRPO_SAMPLES")
+    if saved:
+        out_jsonl = Path(
+            hf_hub_download(repo_id=RUN_REPO, repo_type="dataset", filename=saved, token=api.token)
+        )
+        print(f"Reusing scored rollouts from {RUN_REPO}/{saved}", flush=True)
+    else:
+        _run(
+            [
+                sys.executable,
+                "-m",
+                "pixel_inkling.canvas_grpo_sampler",
+                "--model",
+                str(start_dir),
+                "--train_jsonl",
+                str(sft_jsonl),
+                "--output_jsonl",
+                str(out_jsonl),
+                "--num_prompts",
+                "64",
+                "--group_size",
+                "6",
+                "--prompts_per_batch",
+                "4",
+                "--max_new_tokens",
+                "2048",
+                "--temperature",
+                "0.85",
+                "--reasoning_effort",
+                "low",
+                "--vision_judge_weight",
+                "0.35",
+                "--vision_judge_model",
+                "gpt-5.4-mini",
+                "--vision_judge_concurrency",
+                "16",
+                "--whitecircle_config",
+                "pixel_inkling/whitecircle_policies_resolved.json",
+                "--whitecircle_weight",
+                "0.25",
+                "--whitecircle_concurrency",
+                "3",
+                "--seed",
+                "404",
+            ]
+        )
+        _upload(api, grpo_dir, "v4/grpo_v4")
 
     ckpt_dir = WORK_DIR / "checkpoints" / "v4-grpo"
     merged_dir = WORK_DIR / "checkpoints" / "v4-final-merged"
@@ -231,12 +254,7 @@ def stage3_aesthetic_grpo(api: HfApi, data_dir: Path, start_dir: Path) -> Path:
     run_cfg = WORK_DIR / "run_v4_grpo.yaml"
     run_cfg.write_text(patched, encoding="utf-8")
     _run([sys.executable, "scripts/training/grpo/offline.py", str(run_cfg), "--report_to=none"])
-    final_dir = _merge_lora(str(start_dir), ckpt_dir, merged_dir)
-
-    api.create_repo(repo_id=CANDIDATE_MODEL_REPO, repo_type="model", private=True, exist_ok=True)
-    print(f"Uploading final v4 candidate -> {CANDIDATE_MODEL_REPO} (private)...", flush=True)
-    api.upload_folder(repo_id=CANDIDATE_MODEL_REPO, repo_type="model", folder_path=str(final_dir))
-    return final_dir
+    return _merge_lora(str(start_dir), ckpt_dir, merged_dir)
 
 
 def stage4_eval_v4(api: HfApi, final_dir: Path) -> None:
@@ -277,15 +295,21 @@ def main() -> None:
 
     print("=== Stage 1: PixelCanvas v2 Artist SFT ===", flush=True)
     sft_merged = stage1_artist_sft(data_dir)
+    _save_adapter(api, "v4-sft")
 
     print("=== Stage 2: Native Vision Self-Refinement SFT ===", flush=True)
     vlm_merged = stage2_vlm_refine_sft(data_dir, sft_merged)
+    if vlm_merged != sft_merged:
+        _save_adapter(api, "v4-vlm")
 
     print("=== Stage 3: Aesthetic-VLM + White Circle Offline GRPO ===", flush=True)
     final_merged = stage3_aesthetic_grpo(api, data_dir, vlm_merged)
 
-    print("=== Stage 4: Fresh Non-Overlapping Evals (v4) ===", flush=True)
-    stage4_eval_v4(api, final_merged)
+    try:
+        _save_adapter(api, "v4-grpo")
+    finally:  # a refused upload must not cost the evaluation
+        print("=== Stage 4: Fresh Non-Overlapping Evals (v4) ===", flush=True)
+        stage4_eval_v4(api, final_merged)
 
     print("\nPIXEL-INKLING V4 PIPELINE COMPLETE!", flush=True)
 

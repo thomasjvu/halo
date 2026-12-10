@@ -80,7 +80,7 @@ def phase2_whitecircle_eval(api: HfApi) -> None:
 
     out_dir = WORK_DIR / "evals" / "whitecircle_fresh_128"
     out_dir.mkdir(parents=True, exist_ok=True)
-    wc_cfg = Path("/workspace/pixel_inkling/whitecircle_policies.json")
+    wc_cfg = Path("/workspace/pixel_inkling/whitecircle_policies_resolved.json")
 
     def score_records(records_path: Path, label: str) -> dict[str, Any]:
         rows = [json.loads(ln) for ln in records_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
@@ -172,7 +172,7 @@ def phase3_sample_grpo_v25(api: HfApi) -> Path:
             "low",
             "--v3_reward",
             "--whitecircle_config",
-            "pixel_inkling/whitecircle_policies.json",
+            "pixel_inkling/whitecircle_policies_resolved.json",
             "--whitecircle_weight",
             "0.25",
             "--whitecircle_concurrency",

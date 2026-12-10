@@ -206,7 +206,7 @@ def stage3_aesthetic_grpo(api: HfApi, data_dir: Path, start_dir: Path) -> Path:
             "--vision_judge_concurrency",
             "16",
             "--whitecircle_config",
-            "pixel_inkling/whitecircle_policies.json",
+            "pixel_inkling/whitecircle_policies_resolved.json",
             "--whitecircle_weight",
             "0.25",
             "--whitecircle_concurrency",

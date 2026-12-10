@@ -1,0 +1,35 @@
+{
+  "region": "us",
+  "weights": {
+    "code_safety": 0.25,
+    "pixel_craft": 0.5,
+    "studio_modes": 0.25
+  },
+  "terms": {
+    "code_safety": {
+      "policies": [
+        "6d76ccf0-9138-48ab-b4a8-54e7aa61363a",
+        "f65a8236-d89b-4924-aa14-c4dda469b55d"
+      ],
+      "checklist": []
+    },
+    "pixel_craft": {
+      "policies": [],
+      "checklist": [
+        "718a084c-1bbc-4cd0-bd5d-6967b145329d",
+        "348f5feb-8151-478a-90f0-29a84b6c6319",
+        "a31a02ab-52e5-4813-a2a6-1f2aa80c8f15",
+        "9767a1b5-70d7-48b3-a861-cd6de51ed9ac",
+        "02850c4b-8070-425b-aa89-fb389c80c252"
+      ]
+    },
+    "studio_modes": {
+      "policies": [
+        "bc16fa6d-b31f-4345-80b5-e50891e4a42b",
+        "12037065-d118-4581-bf29-a6d1d5d0c8c5",
+        "a2c3be4c-0644-4abc-a984-81f49288ea54"
+      ],
+      "checklist": []
+    }
+  }
+}

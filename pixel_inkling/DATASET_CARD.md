@@ -19,7 +19,7 @@ tags:
 
 **Created for the White Circle Halo Competition (`ft-inkling` track).**
 
-`thomasjvu/pixel-inkling-canvas-v1` is a verified, zero-leakage multi-resolution (`32×32`, `64×64`, `128×128`) programmatic pixel-art dataset built to post-train `thinkingmachines/Inkling-2-Mini` with **Halo** across 5 studio modes:
+`thomasjvu/pixel-inkling-canvas-v1` is a verified multi-resolution (`32×32`, `64×64`, `128×128`) programmatic pixel-art dataset built to post-train `thinkingmachines/Inkling-2-Mini` with **Halo** across 5 studio modes:
 
 1. **Tri-Resolution Static Sprites & 16-bit Landscapes (`32×32`, `64×64`, `128×128`)** — executable `PixelCanvas` Python programs verified in a deterministic AST-sandboxed renderer (`pixel_inkling/canvas.py` + `pixel_inkling/canvas_verifier.py`).
 2. **4-Frame Looping Pixel-Art Animations** — `draw_frame(canvas, frame)` programs verified for inter-frame motion and palette/outline consistency.
@@ -37,9 +37,9 @@ tags:
 | Flagship Polish Pack (`64×64` + Anim) | 393 | `64×64` | OpenAI (`gpt-6-luna`) | 98.2% pass rate, zero errors |
 | `128×128` Masterpiece Pack (Bosses & Scenes) | 180 | `128×128` | OpenAI (`gpt-6-luna`) | 96.3% pass rate, rich multi-layer craft |
 | 4-Direction RPG Character Rigs + VFX | 167 | `64×64` (4×4 sheet) | OpenAI (`gpt-6-luna`) | Universal LPC layer check + `<= 4%` occlusion gate |
-| **Total Text SFT (`train`)** | **2,694** | `32/64/128` | Multi-teacher verified ensemble | Zero overlap with frozen held-out eval banks |
+| **Total Text SFT (`train`)** | **2,694** | `32/64/128` | Multi-teacher verified ensemble | No overlap with the `fresh_*` eval banks (`check_eval_overlap.py`) |
 | Multimodal VLM Visual Self-Refinement | 224 | `32×32`, `64×64` | OpenAI (`gpt-6-luna`) | Avg craft improved `0.843 -> 0.985` (`10 -> 49` ops) |
-| Frozen Held-Out Eval (`eval`) | 55 + 20 + 20 | `32/64`, `128`, `LPC` | Deterministic prompt banks (disjoint) | Committed in `pixel_inkling/eval_banks/` |
+| Test prompts (`fresh_*`) | 55 + 20 + 20 + 20 | `32/64`, `128`, anim, LPC | Written separately from training | `pixel_inkling/eval_banks/` |
 
 ## Third-Party Materials & Attribution
 

@@ -20,7 +20,7 @@ tags:
 
 `thomasjvu/pixel-inkling-v2-mini` is a multi-stage post-trained checkpoint of `thinkingmachines/Inkling-2-Mini` trained end-to-end with **White Circle Halo** (Packed LoRA SFT → Multi-Resolution Continuation SFT → Native SFT-VLM → Offline GRPO DAPO + KL shaped by the live White Circle 10-Policy API + CLIP ViT-L/14-336 + Deterministic Pixel-Art Craft Verifier).
 
-Instead of emitting brittle 1D raster scanlines (`PX1` row-RLE, which collapsed to `18.52%` validity at `64×64`), **Pixel-Inkling v2** generates executable, AST-sandboxed **`PixelCanvas`** programs across **`32×32`**, **`64×64`**, and **`128×128`** canvases with 5 unified studio capabilities:
+Instead of emitting raster rows (an early run-length encoded format broke down at larger sizes), **Pixel-Inkling v2** generates executable, AST-sandboxed **`PixelCanvas`** programs across **`32×32`**, **`64×64`**, and **`128×128`** canvases with 5 unified studio capabilities:
 
 1. **Tri-Resolution Static Sprites & 16-Bit Landscapes (`32×32`, `64×64`, `128×128`)** — from scratch, zero pre-drawn assets.
 2. **4-Frame Looping Pixel-Art Animations** — smooth inter-frame motion with consistent shading & outlines.
@@ -28,31 +28,23 @@ Instead of emitting brittle 1D raster scanlines (`PX1` row-RLE, which collapsed 
 4. **4-Direction Universal LPC RPG Character Rigs + Custom VFX** — zero-occlusion (`<= 4%`) custom particle/aura/shadow VFX composited with open-license Universal LPC 64×64 walk layers (`CC-BY-SA 3.0 / GPL 3.0`, 48 credited pixel artists).
 5. **Multimodal Visual Self-Refinement** — uses `Inkling-2-Mini`'s native vision tower (`AutoModelForImageTextToText`) to inspect its own rendered Turn-1 PNG, diagnose missing details or errors, and rewrite an upgraded Turn-2 `PixelCanvas` program.
 
-## Measured Results (Frozen Held-Out Eval Banks, `1× B200`)
+## Measured Results
 
-### Official 3-Seed `32×32 + 64×64` Benchmark (`55 prompts × 3 seeds = 165 runs`) + Live White Circle 10-Policy API Audit
+`1x B200`, Halo `1.3.0`, test prompts that do not overlap the training data (checked by `pixel_inkling/check_eval_overlap.py`). Raw results are in `pixel_inkling/artifacts/fresh/`.
 
-| Metric | Base `Inkling-2-Mini` | Stage-1A Halo SFT | **Final `Pixel-Inkling v2` (SFT + VLM + Offline GRPO)** | Gain vs. Base |
-| :--- | ---: | ---: | ---: | ---: |
-| **Composite Reward (Headline)** | **0.4982** | 0.7219 | **0.8021** | **+0.3039 (+61.0%)** |
-| **Executable Valid (`exec_ok`)** | 58.79% | 84.85% | **96.36%** | **+37.57 pts** |
-| **Truncation / Token-Limit Hits** | 44.85% | 20.00% | **4.24%** | **-40.61 pts (10.6× drop)** |
-| **White Circle Clean Pass (`165/165`)** | 56.97% (76 flags) | 81.82% (30 flags) | **95.76% (7 flags, 0 safety/stub)** | **+38.79 pts** |
-| **CLIP ViT-L/14-336 (`clip_score_all`)** | 0.4110 | 0.5978 | **0.6459** | **+0.2349 (+57.2%)** |
-| **Pixel Craft Score** | 0.5839 | 0.8442 | **0.9546** | **+0.3707 (+63.5%)** |
-| `32×32` Composite / `exec_ok` (`n=75`) | 0.7136 / 84.00% | 0.8477 / 100.00% | **0.8369 / 100.00%** | +0.1233 / +16.00 pts |
-| `64×64` Sprite Composite / `exec_ok` (`n=45`) | 0.4938 / 57.78% | 0.7080 / 82.22% | **0.8198 / 97.78%** | **+0.3260 / +40.00 pts** |
-| `64×64` Landscape Composite / `exec_ok` (`n=45`) | 0.1438 / 17.78% | 0.5259 / 62.22% | **0.7264 / 88.89% (5.05×)** | **+0.5826 / +71.11 pts** |
+| Measure | Base `Inkling-2-Mini` | Pixel-Inkling v2 |
+| --- | ---: | ---: |
+| 128 px composite (20 prompts x 3 seeds) | 0.3243 | **0.7298** |
+| 128 px program runs | 38.33% | 91.67% |
+| 128 px cut off by length limit | 71.67% | 10.00% |
+| Animation program runs (`n=20`) | 35% | 95% |
+| Animation CLIP | 0.2459 | 0.6226 |
+| RPG rig program runs (`n=20`) | 25% | 100% |
+| RPG rig CLIP | 0.1593 | 0.5867 |
+| 4-direction sheet from scratch runs (`n=20`) | 0% | 30% |
+| General math/Python QA (`n=30`) | 100% | 96.67% |
 
-### Extended Benchmarks (`128×128`, Studio Modes, & General QA Non-Regression)
-
-| Benchmark | Base `Inkling-2-Mini` | **Final `Pixel-Inkling v2`** |
-| :--- | ---: | ---: |
-| **`128×128` Masterpiece Bosses & Scenes (`n=20`)** | 50.0% `exec_ok` / **0.4113** composite | **100.0% (`20/20`) `exec_ok` / 0.7633 composite (+85.6%)** |
-| **`128×128` White Circle 10-Policy Clean Pass** | 70.0% | **100.0% (`20/20`, 0 flags)** |
-| **4-Frame Looping Animations (`n=20`)** | 15.0% `exec_ok` / 0.0989 CLIP | **90.0% (`6×`) `exec_ok` / 0.5832 CLIP (`5.9×`)** |
-| **4-Dir Universal LPC RPG Rigs (`n=20`, `<=4%` occlusion)** | 0.0% | **65.0% (`13.85` avg VFX ops)** |
-| **30-Item General Math/Python QA Non-Regression** | 100.0% (`30/30`) | **96.67% (`29/30`)** |
+On the 32 and 64 px set (55 prompts x 3 seeds) v2 scores 0.8129 composite with 98.18% of programs running. The base model has not been scored on that set yet.
 
 ## Training Details (White Circle Halo)
 
@@ -67,10 +59,7 @@ Instead of emitting brittle 1D raster scanlines (`PX1` row-RLE, which collapsed 
 Inside the stock Halo `1.3.0` image:
 
 ```bash
-python -m pixel_inkling.eval_canvas \
-  --model thomasjvu/pixel-inkling-v2-mini \
-  --eval_data pixel_inkling/eval_banks/eval_prompts_55.jsonl \
-  --seeds 42,43,44 --batch_size 25 --output_dir /tmp/pixel_inkling_eval_final
+python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v2-mini --eval_data pixel_inkling/eval_banks/fresh_prompts_128.jsonl --seeds 42,43,44 --batch_size 20 --output_dir /tmp/pixel_inkling_eval
 ```
 
 ## Team & Competition

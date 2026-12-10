@@ -91,7 +91,8 @@ def _frames_to_gif_uri(frames: list[Any], scale: int = 6, duration_ms: int = 180
     gpu="B200",
     volumes={"/mnt/halo": volume},
     secrets=[modal.Secret.from_name("huggingface-secret")],
-    scaledown_window=180,
+    scaledown_window=600,
+    max_containers=2,
     timeout=600,
 )
 class PixelInklingService:
@@ -189,7 +190,7 @@ class PixelInklingService:
             "latency_s": latency_s,
             "metrics": {
                 "craft_score": round(metrics.craft_score, 4),
-                "used_colors": metrics.used_colors,
+                "used_colors": metrics.palette_colors,
                 "foreground_ratio": round(metrics.foreground_ratio, 4),
                 "op_count": metrics.op_count,
             },
@@ -443,7 +444,7 @@ class PixelInklingService:
         }
 
 
-@app.function(image=cpu_web_image, volumes={"/mnt/halo": volume})
+@app.function(image=cpu_web_image, volumes={"/mnt/halo": volume}, timeout=600)
 @modal.asgi_app()
 def fastapi_app():
     from fastapi import FastAPI, Request
@@ -477,7 +478,7 @@ def fastapi_app():
     @web.post("/generate")
     async def generate(request: Request):
         req = await request.json()
-        return svc.generate_sprite.remote(
+        return await svc.generate_sprite.remote.aio(
             prompt=str(req.get("prompt", "")),
             width=int(req.get("width", 32)),
             transparent=bool(req.get("transparent", True)),
@@ -488,7 +489,7 @@ def fastapi_app():
     @web.post("/animate")
     async def animate(request: Request):
         req = await request.json()
-        return svc.animate_sprite.remote(
+        return await svc.animate_sprite.remote.aio(
             prompt=str(req.get("prompt", "")),
             width=int(req.get("width", 32)),
             temperature=float(req.get("temperature", 0.6)),
@@ -499,7 +500,7 @@ def fastapi_app():
     @web.post("/edit")
     async def edit(request: Request):
         req = await request.json()
-        return svc.edit_sprite.remote(
+        return await svc.edit_sprite.remote.aio(
             base_code=str(req.get("base_code", "")),
             instruction=str(req.get("instruction", "")),
             width=int(req.get("width", 32)),
@@ -511,7 +512,7 @@ def fastapi_app():
     @web.post("/spritesheet")
     async def spritesheet(request: Request):
         req = await request.json()
-        return svc.generate_spritesheet.remote(
+        return await svc.generate_spritesheet.remote.aio(
             prompt=str(req.get("prompt", "")),
             width=int(req.get("width", 64)),
             temperature=float(req.get("temperature", 0.6)),
@@ -522,7 +523,7 @@ def fastapi_app():
     @web.post("/refine")
     async def refine(request: Request):
         req = await request.json()
-        return svc.refine_sprite.remote(
+        return await svc.refine_sprite.remote.aio(
             prompt=str(req.get("prompt", "")),
             draft_code=str(req.get("draft_code", "")),
             width=int(req.get("width", 32)),

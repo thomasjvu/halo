@@ -727,6 +727,7 @@ def train_vlm_refine_sft(
     output_dir: str = "/mnt/halo/checkpoints/inkling2-mini-vlm-refine-sft",
     num_train_epochs: float = 2.0,
     learning_rate: float = 8.0e-5,
+    max_length: int = 6144,
 ) -> None:
     from transformers import AutoProcessor
 
@@ -751,6 +752,7 @@ def train_vlm_refine_sft(
         f"--output_dir={output_dir}",
         f"--num_train_epochs={num_train_epochs}",
         f"--learning_rate={learning_rate}",
+        f"--max_length={max_length}",
         "--report_to=none",
     ]
     _run(cmd)
@@ -1379,7 +1381,13 @@ def run_v3_chain(num_prompts: int = 192, num_shards: int = 8, vision_judge_weigh
         (
             "train_vlm",
             train_vlm_refine_sft,
-            {"model_path": sft_merged, "dataset_path": f"{data}/train_vlm_refine_v3.jsonl", "output_dir": vlm_adapter},
+            {
+                "model_path": sft_merged,
+                "dataset_path": f"{data}/train_vlm_refine_v3.jsonl",
+                "output_dir": vlm_adapter,
+                # 128px rows run past the recipe's 6144 once the image expands
+                "max_length": 10240,
+            },
         ),
         ("merge_vlm", merge_lora, {"adapter_path": vlm_adapter, "output_dir": vlm_merged, "base_model": sft_merged}),
         (

@@ -4,7 +4,7 @@ Tri-resolution (`32×32`, `64×64`, `128×128`) multimodal programmatic pixel-ar
 
 ## Why Executable `PixelCanvas` Instead of Row-RLE (`PX1`)?
 
-Our first ablation trained `Inkling-2-Mini` on `20,400` row-RLE (`PX1`) pixel grids: strict validity collapsed to `18.52%` at `64×64` and produced unrecognizable blobs because 1D raster scanlines destroy 2D spatial coherence. Switching to an AST-sandboxed executable **`PixelCanvas`** DSL (`pixel_inkling/canvas.py`) unlocked crisp silhouettes, multi-ramp shading, dithering, and clean scaling all the way to **`128×128`** — while supporting 5 studio modes in a single post-trained model:
+Our first ablation trained `Inkling-2-Mini` on row-RLE (`PX1`) pixel grids: it broke down at larger sizes and produced unrecognizable blobs because 1D raster scanlines destroy 2D spatial coherence. Switching to an AST-sandboxed executable **`PixelCanvas`** DSL (`pixel_inkling/canvas.py`) unlocked crisp silhouettes, multi-ramp shading, dithering, and clean scaling all the way to **`128×128`** — while supporting 5 studio modes in a single post-trained model:
 
 1. **Tri-Resolution Sprites & 16-Bit Landscapes (`32×32`, `64×64`, `128×128`)** — from scratch, zero pre-drawn assets.
 2. **4-Frame Looping Pixel-Art Animations** (`pixel_inkling/anim_and_edit.py`).
@@ -19,16 +19,16 @@ Inside the stock Halo 1.3.0 Blackwell/Hopper image:
 ```bash
 python -m pixel_inkling.eval_canvas \
   --model thinkingmachines/Inkling-2-Mini \
-  --eval_data pixel_inkling/eval_banks/eval_prompts_55.jsonl \
+  --eval_data pixel_inkling/eval_banks/fresh_prompts_128.jsonl \
   --seeds 42,43,44 \
-  --batch_size 25 \
+  --batch_size 20 \
   --output_dir /tmp/pixel_inkling_eval_base
 
 python -m pixel_inkling.eval_canvas \
   --model thomasjvu/pixel-inkling-v2-mini \
-  --eval_data pixel_inkling/eval_banks/eval_prompts_55.jsonl \
+  --eval_data pixel_inkling/eval_banks/fresh_prompts_128.jsonl \
   --seeds 42,43,44 \
-  --batch_size 25 \
+  --batch_size 20 \
   --output_dir /tmp/pixel_inkling_eval_final
 ```
 

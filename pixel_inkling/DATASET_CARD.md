@@ -1,4 +1,11 @@
 ---
+configs:
+  - config_name: default
+    data_files:
+      - split: train
+        path: data/train-*
+      - split: eval
+        path: data/eval-*
 license: apache-2.0
 task_categories:
   - text-generation
@@ -40,6 +47,19 @@ tags:
 | **Total Text SFT (`train`)** | **2,694** | `32/64/128` | Multi-teacher verified ensemble | No overlap with the `fresh_*` eval banks (`check_eval_overlap.py`) |
 | Multimodal VLM Visual Self-Refinement | 224 | `32×32`, `64×64` | OpenAI (`gpt-6-luna`) | Avg craft improved `0.843 -> 0.985` (`10 -> 49` ops) |
 | Test prompts (`fresh_*`) | 55 + 20 + 20 + 20 | `32/64`, `128`, anim, LPC | Written separately from training | `pixel_inkling/eval_banks/` |
+
+## Raw Training Files (`raw/`)
+
+The files each Halo stage read, at the paths the configs expect (`/mnt/halo/data/pixel_canvas_v1/`).
+
+| File | Used for |
+| --- | --- |
+| `train_sft.jsonl` | Stage-1A packed LoRA SFT |
+| `train_anim.jsonl`, `train_edit.jsonl`, `train_lpc_rig.jsonl`, `train_luna_polish.jsonl`, `train_128.jsonl`, `train_4dir.jsonl`, `train_luna_lpc_polish.jsonl` | Continuation SFT stages |
+| `train_vlm_refine.jsonl` + `refine_imgs/` | Native SFT-VLM |
+| `offline_grpo_train.jsonl` | Offline GRPO (prompts, completions, rewards) |
+
+The `eval` split holds the 115 test prompts used for the reported results.
 
 ## Third-Party Materials & Attribution
 

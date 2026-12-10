@@ -115,7 +115,8 @@ partner:
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
 final_review: false
-trajectories: []
+trajectories:
+  - "trajectories.tar.gz"
 builds_on:
   - "thinkingmachines/Inkling-2-Mini (https://huggingface.co/thinkingmachines/Inkling-2-Mini)"
   - "openai/clip-vit-large-patch14-336 (https://huggingface.co/openai/clip-vit-large-patch14-336)"

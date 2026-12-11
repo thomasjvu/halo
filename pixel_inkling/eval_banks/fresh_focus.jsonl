@@ -1,0 +1,48 @@
+{"id": "char_0000", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "blacksmith", "prompt": "a burly blacksmith with a leather apron and a glowing hammer"}
+{"id": "char_0001", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "beekeeper", "prompt": "a cheerful beekeeper with a mesh veil and a honey jar"}
+{"id": "char_0002", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "falconer", "prompt": "a falconer with a hooded cloak and a leather glove raised"}
+{"id": "char_0003", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "cartographer", "prompt": "a young cartographer unrolling a long parchment map"}
+{"id": "char_0004", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "lamplighter", "prompt": "an old lamplighter carrying a brass pole with a small flame"}
+{"id": "char_0005", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "glassblower", "prompt": "a glassblower holding a glowing orange bubble on a pipe"}
+{"id": "char_0006", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "astronomer", "prompt": "an astronomer in a star-patterned robe with a brass telescope"}
+{"id": "char_0007", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "fisherman", "prompt": "a bearded fisherman in a yellow raincoat holding a net"}
+{"id": "char_0008", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "baker", "prompt": "a rosy-cheeked baker in a tall white hat carrying warm bread"}
+{"id": "char_0009", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "gardener", "prompt": "a gardener with a straw hat and a green watering can"}
+{"id": "char_0010", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "herbalist", "prompt": "an herbalist with a satchel of dried plants and a mortar"}
+{"id": "char_0011", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "postman", "prompt": "a village postman with a blue cap and a bulging mailbag"}
+{"id": "char_0012", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "juggler", "prompt": "a juggler in striped tights tossing three red balls"}
+{"id": "char_0013", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "violinist", "prompt": "a violinist in a black tailcoat playing with closed eyes"}
+{"id": "char_0014", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "archaeologist", "prompt": "an archaeologist with a brimmed hat holding a golden idol"}
+{"id": "char_0015", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "mountaineer", "prompt": "a mountaineer with a red parka, rope and ice axe"}
+{"id": "char_0016", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "nurse", "prompt": "a field nurse with a white apron and a medicine bag"}
+{"id": "char_0017", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "chef", "prompt": "a mustached chef flipping a pancake in a black pan"}
+{"id": "char_0018", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "shepherd", "prompt": "a shepherd with a woolen cape and a crooked staff"}
+{"id": "char_0019", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "jester", "prompt": "a court jester with a two-pointed belled cap"}
+{"id": "char_0021", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "ballerina", "prompt": "a ballerina in a lavender tutu standing on one toe"}
+{"id": "char_0022", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "diver", "prompt": "a deep sea diver in a round copper helmet"}
+{"id": "char_0023", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "miner", "prompt": "a coal miner with a headlamp and a pickaxe over one shoulder"}
+{"id": "char_0024", "category": "character", "width": 64, "height": 64, "transparent": true, "subject": "librarian", "prompt": "a librarian with round glasses carrying a tall stack of books"}
+{"id": "fresh_0040", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "vineyard", "prompt": "a vineyard with neat rows on rolling hills at sunset"}
+{"id": "fresh_0041", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "marsh", "prompt": "a misty marsh with cattail reeds and a plank walkway at dawn"}
+{"id": "fresh_0042", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "savanna", "prompt": "a savanna with flat topped trees under an orange sky"}
+{"id": "fresh_0043", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "tundra", "prompt": "a frozen tundra with patchy snow and a pale low sun"}
+{"id": "fresh_0044", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "canal", "prompt": "a narrow canal with painted houses and an arched stone bridge"}
+{"id": "fresh_0045", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "aqueduct", "prompt": "an ancient aqueduct spanning a green valley"}
+{"id": "fresh_0046", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "carnival", "prompt": "a night carnival with a lit ferris wheel and striped tents"}
+{"id": "fresh_0047", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "quarry", "prompt": "a stone quarry with stepped rock faces and a crane"}
+{"id": "fresh_0048", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "orchard", "prompt": "an apple orchard in full blossom with a wooden ladder"}
+{"id": "fresh_0050", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "boardwalk", "prompt": "a seaside boardwalk with striped snack stalls"}
+{"id": "fresh_0051", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "campground", "prompt": "a forest campground with two tents and a campfire"}
+{"id": "fresh_0052", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "monastery", "prompt": "a mountain monastery rising above a sea of clouds"}
+{"id": "fresh_0053", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "bakery", "prompt": "a bakery interior with bread shelves and a brick oven"}
+{"id": "fresh_0054", "category": "64_landscape", "width": 64, "height": 64, "transparent": false, "subject": "subway", "prompt": "a tiled subway platform with an arriving carriage"}
+{"id": "fresh128_0010", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "planetarium", "prompt": "a planetarium dome projecting planets above rows of seats"}
+{"id": "fresh128_0011", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "barbershop", "prompt": "a retro barbershop with a striped pole and leather chairs"}
+{"id": "fresh128_0012", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "museum", "prompt": "a museum hall with a towering dinosaur skeleton"}
+{"id": "fresh128_0013", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "bowling", "prompt": "a bowling alley with polished lanes and neon pins"}
+{"id": "fresh128_0014", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "airport", "prompt": "an airport terminal window with parked jets at dusk"}
+{"id": "fresh128_0015", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "observatory", "prompt": "a hilltop observatory with an open dome under the milky way"}
+{"id": "fresh128_0016", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "aquarium", "prompt": "an aquarium tunnel with sharks swimming overhead"}
+{"id": "fresh128_0017", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "terraces", "prompt": "flooded rice terraces stepping down a hillside at sunrise"}
+{"id": "fresh128_0018", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "junkyard", "prompt": "a junkyard with stacked rusty cars and a magnet crane"}
+{"id": "fresh128_0019", "category": "128_scene", "width": 128, "height": 128, "transparent": false, "subject": "classroom", "prompt": "an old classroom with wooden desks and a chalkboard"}

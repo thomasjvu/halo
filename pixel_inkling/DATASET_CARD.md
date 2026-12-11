@@ -72,3 +72,16 @@ The `eval` split holds the 115 test prompts used for the reported results.
 - **Competition:** White Circle Halo Competition
 - **Track:** `ft-inkling` (Best Inkling Post-Training)
 - **Team lead:** `@thomasjvu`
+
+## v4 Files (`v4/`)
+
+The data behind `thomasjvu/pixel-inkling-v4-mini`, which continues from v2. The artist model was OpenAI `gpt-6-luna` and the judge OpenAI `gpt-5.4-mini`, in a draw, render, critique and redraw loop (`pixel_inkling/visual_teacher_v4.py`).
+
+| File | Rows | Used for |
+| --- | ---: | --- |
+| `train_v4_combined_sft.jsonl` | 386 | SFT: the new programs plus replay of earlier studio rows |
+| `train_v4_vlm_refine.jsonl` + `imgs/` | 22 | Native SFT-VLM |
+| `offline_grpo_v4.jsonl` | 64 prompts x 6 | Offline GRPO rollouts with rewards (CLIP, craft, `gpt-5.4-mini` vision judge, White Circle) |
+| `train_v4_canvas_sft.jsonl` | 266 | The new programs alone; also the GRPO prompts |
+
+Two prompts of the 55-prompt test set (`fresh_0010`, `fresh_0049`) share a subject with these files, so v4's scores leave them out.

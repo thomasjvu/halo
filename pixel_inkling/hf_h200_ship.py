@@ -1,7 +1,11 @@
-"""HF Jobs run: rebuild v4 from its three LoRA adapters, score it beside the base and v2, then publish it."""
+"""HF Jobs run: rebuild v4 from its three LoRA adapters, score it beside the base and v2, then publish it.
+
+`--publish_only` rebuilds and publishes without scoring.
+"""
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import sys
@@ -53,17 +57,22 @@ def _score_studio(api: HfApi, model: Path) -> None:
     _upload(api, out_dir, "ship/v4_studio")
 
 
-def main() -> None:
-    api = HfApi(token=os.environ.get("HF_TOKEN"))
-    v4 = _build_v4(api)
+def _score_all(api: HfApi, v4: Path) -> None:
 
     _score(api, str(v4), "fresh_focus", "v2", "v4_focus")
     _score(api, START_MODEL, "fresh_focus", "v1", "v2_focus")
     _score(api, BASE_MODEL, "fresh_focus", "v2", "base_focus")
     _score_studio(api, v4)
-    _score(api, BASE_MODEL, "fresh_prompts_55", "v2", "base_55")
-    _score(api, BASE_MODEL, "fresh_prompts_128", "v2", "base_128")
 
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--publish_only", action="store_true")
+    args = parser.parse_args()
+    api = HfApi(token=os.environ.get("HF_TOKEN"))
+    v4 = _build_v4(api)
+    if not args.publish_only:
+        _score_all(api, v4)
     api.create_repo(repo_id=MODEL_REPO, exist_ok=True)
     api.upload_folder(repo_id=MODEL_REPO, folder_path=str(v4))
     print(f"SHIP RUN COMPLETE: {MODEL_REPO}", flush=True)

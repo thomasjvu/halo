@@ -42,7 +42,7 @@ run:
   config: "pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml"
   gpus: 1
   hardware: "H200"
-  minutes: 0
+  minutes: 17
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -144,7 +144,7 @@ agents:
   - {name: "Antigravity (Phantasy)", model: "gemini-4-neon"}
   - {name: "Quadrillion.ai", model: "quadrillion-audit"}
   - {name: "Claude Code", model: "claude-sonnet-5-5"}
-notes: "Our v2 model (thomasjvu/pixel-inkling-v2-mini, also public) scores higher than v4 on the 48-prompt set: composite 0.7968 against 0.7448, characters 0.8604 against 0.7911, scored with the original system prompt (see focus_v2_eval_summary.json). v4 does better on animations (100% against 95% run) and keeps general QA at 30/30. The base was scored with the original system prompt on the points marked *; on the 48-prompt set base and v4 both used system prompt v2. The 32 and 64 px mixed set leaves out two prompts (fresh_0010, fresh_0049) that share a subject with v4's training data. pixel_inkling/check_eval_overlap.py finds 0 failing items for the 48-prompt set against all 18 training files. Training on programs traced from image-model art was tried and dropped: the model could not place thousands of coordinates (6 of 18 programs ran). RPG rigs and 4-direction sheets were not measured on v4, so no claim is made for them. Numbers from an earlier eval bank are not reported because its prompts near-duplicated training prompts."
+notes: "Our v2 model (thomasjvu/pixel-inkling-v2-mini, also public) scores higher than v4 on the 48-prompt set: composite 0.7968 against 0.7448, characters 0.8604 against 0.7911, scored with the original system prompt (see focus_v2_eval_summary.json). v4 does better on animations (100% against 95% run) and keeps general QA at 30/30. The base was scored with the original system prompt on the points marked *; on the 48-prompt set base and v4 both used system prompt v2. The 32 and 64 px mixed set leaves out two prompts (fresh_0010, fresh_0049) that share a subject with v4's training data. pixel_inkling/check_eval_overlap.py finds 0 failing items for the 48-prompt set against all 18 training files. Training on programs traced from image-model art was tried and dropped: the model could not place thousands of coordinates (6 of 18 programs ran). RPG rigs and 4-direction sheets were not measured on v4, so no claim is made for them. The one-seed rerun command, run from a fresh clone of the public fork on 1x H200, took 979 s including the model download and scored composite 0.7278 (n=48, 91.67% of programs ran). Numbers from an earlier eval bank are not reported because its prompts near-duplicated training prompts."
 limitations: "v2 scores higher than v4 on characters and landscapes. 128 px scenes run 80% of the time on v4 (n=30). The 3-seed headline takes 45 to 50 minutes on 1x H200, longer than the 30-minute rerun budget, so run.command uses seed 42 only. v4 was trained from adapters merged into v2 (the published model is the merge). White Circle pass rates were not measured on the test sets. There is no hosted live demo (GPU credits ran out): the public app shows saved outputs from the test runs."
 extra:
   model: "thinkingmachines/Inkling-2-Mini"

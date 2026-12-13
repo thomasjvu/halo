@@ -38,7 +38,7 @@ Our earlier v2 model scores higher on this set (0.7968, scored with the original
 python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v4-mini --eval_data pixel_inkling/eval_banks/fresh_focus.jsonl --seeds 42 --prompt_version v2 --batch_size 20 --output_dir /tmp/pixel_inkling_eval
 ```
 
-One seed on 1 H200. The 3-seed headline takes 45 to 50 minutes, so the rerun command uses one. Run it with `--model thinkingmachines/Inkling-2-Mini` for the base side.
+One seed on 1 H200, about 17 minutes including the model download. The 3-seed headline takes 45 to 50 minutes, so the rerun command uses one. Run it with `--model thinkingmachines/Inkling-2-Mini` for the base side.
 
 ## What it builds on
 

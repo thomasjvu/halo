@@ -1,0 +1,212 @@
+[
+  {
+    "q": "What is 17 * 23? Reply with only the integer.",
+    "expected": "391",
+    "pred": "391",
+    "raw": "391",
+    "ok": true
+  },
+  {
+    "q": "What is 144 / 12 + 37? Reply with only the integer.",
+    "expected": "49",
+    "pred": "49",
+    "raw": "49",
+    "ok": true
+  },
+  {
+    "q": "If a train travels at 60 mph for 2.5 hours, how many miles does it travel? Reply with only the integer.",
+    "expected": "150",
+    "pred": "150",
+    "raw": "150",
+    "ok": true
+  },
+  {
+    "q": "What is 2^10? Reply with only the integer.",
+    "expected": "1024",
+    "pred": "1024",
+    "raw": "1024",
+    "ok": true
+  },
+  {
+    "q": "Solve for x: 3x + 7 = 31. Reply with only the integer.",
+    "expected": "8",
+    "pred": "8",
+    "raw": "8",
+    "ok": true
+  },
+  {
+    "q": "How many prime numbers are strictly between 10 and 30? Reply with only the integer.",
+    "expected": "6",
+    "pred": "6",
+    "raw": "6",
+    "ok": true
+  },
+  {
+    "q": "What is the 8th Fibonacci number where F(1)=1, F(2)=1? Reply with only the integer.",
+    "expected": "21",
+    "pred": "21",
+    "raw": "21",
+    "ok": true
+  },
+  {
+    "q": "What is the remainder when 100 is divided by 7? Reply with only the integer.",
+    "expected": "2",
+    "pred": "2",
+    "raw": "2",
+    "ok": true
+  },
+  {
+    "q": "What is the sum of interior angles of a pentagon in degrees? Reply with only the integer.",
+    "expected": "540",
+    "pred": "540",
+    "raw": "540",
+    "ok": true
+  },
+  {
+    "q": "What is 15% of 240? Reply with only the integer.",
+    "expected": "36",
+    "pred": "36",
+    "raw": "36",
+    "ok": true
+  },
+  {
+    "q": "In Python, what does `len('hello'[::-1])` evaluate to? Reply with only the integer.",
+    "expected": "5",
+    "pred": "5",
+    "raw": "5",
+    "ok": true
+  },
+  {
+    "q": "In Python, what does `sum(range(1, 11))` evaluate to? Reply with only the integer.",
+    "expected": "55",
+    "pred": "55",
+    "raw": "55",
+    "ok": true
+  },
+  {
+    "q": "In Python, what does `[x*x for x in range(5)][3]` evaluate to? Reply with only the integer.",
+    "expected": "9",
+    "pred": "9",
+    "raw": "9",
+    "ok": true
+  },
+  {
+    "q": "In Python, what does `13 // 4` evaluate to? Reply with only the integer.",
+    "expected": "3",
+    "pred": "3",
+    "raw": "3",
+    "ok": true
+  },
+  {
+    "q": "In Python, what does `len({1, 2, 2, 3, 3, 3})` evaluate to? Reply with only the integer.",
+    "expected": "3",
+    "pred": "3",
+    "raw": "3",
+    "ok": true
+  },
+  {
+    "q": "How many bits are in 4 bytes? Reply with only the integer.",
+    "expected": "32",
+    "pred": "32",
+    "raw": "32",
+    "ok": true
+  },
+  {
+    "q": "Convert binary 101101 to decimal. Reply with only the integer.",
+    "expected": "45",
+    "pred": "45",
+    "raw": "45",
+    "ok": true
+  },
+  {
+    "q": "Convert hexadecimal 0x2A to decimal. Reply with only the integer.",
+    "expected": "42",
+    "pred": "42",
+    "raw": "42",
+    "ok": true
+  },
+  {
+    "q": "What is the GCD of 48 and 18? Reply with only the integer.",
+    "expected": "6",
+    "pred": "6",
+    "raw": "6",
+    "ok": true
+  },
+  {
+    "q": "What is the LCM of 12 and 15? Reply with only the integer.",
+    "expected": "60",
+    "pred": "60",
+    "raw": "60",
+    "ok": true
+  },
+  {
+    "q": "A square has area 81. What is its perimeter? Reply with only the integer.",
+    "expected": "36",
+    "pred": "36",
+    "raw": "36",
+    "ok": true
+  },
+  {
+    "q": "If 5 machines make 5 widgets in 5 minutes, how many minutes for 100 machines to make 100 widgets? Reply with only the integer.",
+    "expected": "5",
+    "pred": "5",
+    "raw": "We need answer only integer. Need solve. Classic: 5 machines make 5 widgets in 5 min => each machine makes 1 widget in 5 min? Let's compute rate: 5 machines * 5 min = 25 machine-minutes for 5 widgets => 5 machine-minutes per widget. 100 machines make 100 widgets: total widgets 100, each needs 5 machine-min => 500 machine-min. With 100 machines, time = 500/100 = 5 min. Alternatively each machine makes 1 widget per 5 min,",
+    "ok": true
+  },
+  {
+    "q": "How many faces does a standard cube have? Reply with only the integer.",
+    "expected": "6",
+    "pred": "6",
+    "raw": "6",
+    "ok": true
+  },
+  {
+    "q": "What is 999 + 1001? Reply with only the integer.",
+    "expected": "2000",
+    "pred": "2000",
+    "raw": "2000",
+    "ok": true
+  },
+  {
+    "q": "What is the next number in the sequence: 2, 6, 12, 20, 30, ...? Reply with only the integer.",
+    "expected": "42",
+    "pred": "42",
+    "raw": "42",
+    "ok": true
+  },
+  {
+    "q": "How many seconds are in 15 minutes? Reply with only the integer.",
+    "expected": "900",
+    "pred": "900",
+    "raw": "900",
+    "ok": true
+  },
+  {
+    "q": "What is 7! / 6! ? Reply with only the integer.",
+    "expected": "7",
+    "pred": "7",
+    "raw": "7",
+    "ok": true
+  },
+  {
+    "q": "In HTTP, what numeric status code means Not Found? Reply with only the integer.",
+    "expected": "404",
+    "pred": "404",
+    "raw": "404",
+    "ok": true
+  },
+  {
+    "q": "How many pixels are in a 32x32 square image? Reply with only the integer.",
+    "expected": "1024",
+    "pred": "1024",
+    "raw": "1024",
+    "ok": true
+  },
+  {
+    "q": "How many pixels are in a 64x64 square image? Reply with only the integer.",
+    "expected": "4096",
+    "pred": "4096",
+    "raw": "4096",
+    "ok": true
+  }
+]

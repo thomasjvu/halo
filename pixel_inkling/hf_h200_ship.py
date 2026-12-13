@@ -58,7 +58,6 @@ def _score_studio(api: HfApi, model: Path) -> None:
 
 
 def _score_all(api: HfApi, v4: Path) -> None:
-
     _score(api, str(v4), "fresh_focus", "v2", "v4_focus")
     _score(api, START_MODEL, "fresh_focus", "v1", "v2_focus")
     _score(api, BASE_MODEL, "fresh_focus", "v2", "base_focus")

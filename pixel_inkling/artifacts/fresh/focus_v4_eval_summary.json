@@ -1,0 +1,80 @@
+{
+  "model": "/tmp/hf_ship/merged/v4-grpo",
+  "adapter": "",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "reasoning_effort": "low",
+  "overall": {
+    "count": 144.0,
+    "exec_ok_pct": 93.75,
+    "hit_limit_pct": 4.17,
+    "avg_ops": 32.9,
+    "avg_colors": 38.1,
+    "craft_score": 0.8787,
+    "clip_score_valid": 0.6266,
+    "clip_score_all": 0.5874,
+    "composite_score": 0.7448
+  },
+  "by_resolution": {
+    "128x128": {
+      "count": 30.0,
+      "exec_ok_pct": 80.0,
+      "hit_limit_pct": 16.67,
+      "avg_ops": 37.8,
+      "avg_colors": 50.5,
+      "craft_score": 0.7351,
+      "clip_score_valid": 0.6098,
+      "clip_score_all": 0.4878,
+      "composite_score": 0.6244
+    },
+    "64x64": {
+      "count": 114.0,
+      "exec_ok_pct": 97.37,
+      "hit_limit_pct": 0.88,
+      "avg_ops": 31.6,
+      "avg_colors": 34.8,
+      "craft_score": 0.9165,
+      "clip_score_valid": 0.6302,
+      "clip_score_all": 0.6136,
+      "composite_score": 0.7765
+    }
+  },
+  "by_category": {
+    "128_scene": {
+      "count": 30.0,
+      "exec_ok_pct": 80.0,
+      "hit_limit_pct": 16.67,
+      "avg_ops": 37.8,
+      "avg_colors": 50.5,
+      "craft_score": 0.7351,
+      "clip_score_valid": 0.6098,
+      "clip_score_all": 0.4878,
+      "composite_score": 0.6244
+    },
+    "64_landscape": {
+      "count": 42.0,
+      "exec_ok_pct": 95.24,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 40.6,
+      "avg_colors": 32.3,
+      "craft_score": 0.9034,
+      "clip_score_valid": 0.6089,
+      "clip_score_all": 0.5799,
+      "composite_score": 0.7515
+    },
+    "character": {
+      "count": 72.0,
+      "exec_ok_pct": 98.61,
+      "hit_limit_pct": 1.39,
+      "avg_ops": 26.4,
+      "avg_colors": 36.3,
+      "craft_score": 0.9241,
+      "clip_score_valid": 0.6422,
+      "clip_score_all": 0.6332,
+      "composite_score": 0.7911
+    }
+  }
+}

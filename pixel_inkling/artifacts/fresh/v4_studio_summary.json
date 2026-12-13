@@ -1,0 +1,22 @@
+{
+  "model": "/tmp/hf_ship/merged/v4-grpo",
+  "adapter": null,
+  "lpc_rig": {
+    "n": 0,
+    "exec_ok_rate": 0.0,
+    "mean_vfx_ops": 0.0,
+    "mean_clip_all": 0.0
+  },
+  "animate": {
+    "n": 20,
+    "exec_ok_rate": 1.0,
+    "mean_craft": 0.9935,
+    "mean_motion": 0.1192,
+    "mean_clip_all": 0.6617
+  },
+  "general_qa": {
+    "n": 30,
+    "correct": 30,
+    "accuracy": 1.0
+  }
+}

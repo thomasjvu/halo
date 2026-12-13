@@ -1,0 +1,80 @@
+{
+  "model": "thinkingmachines/Inkling-2-Mini",
+  "adapter": "",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "reasoning_effort": "low",
+  "overall": {
+    "count": 165.0,
+    "exec_ok_pct": 83.64,
+    "hit_limit_pct": 16.36,
+    "avg_ops": 26.6,
+    "avg_colors": 9.0,
+    "craft_score": 0.829,
+    "clip_score_valid": 0.7261,
+    "clip_score_all": 0.6073,
+    "composite_score": 0.7196
+  },
+  "by_resolution": {
+    "32x32": {
+      "count": 75.0,
+      "exec_ok_pct": 100.0,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 24.7,
+      "avg_colors": 8.9,
+      "craft_score": 0.9898,
+      "clip_score_valid": 0.7118,
+      "clip_score_all": 0.7118,
+      "composite_score": 0.8528
+    },
+    "64x64": {
+      "count": 90.0,
+      "exec_ok_pct": 70.0,
+      "hit_limit_pct": 30.0,
+      "avg_ops": 28.1,
+      "avg_colors": 9.0,
+      "craft_score": 0.6951,
+      "clip_score_valid": 0.7431,
+      "clip_score_all": 0.5201,
+      "composite_score": 0.6086
+    }
+  },
+  "by_category": {
+    "32_item": {
+      "count": 75.0,
+      "exec_ok_pct": 100.0,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 24.7,
+      "avg_colors": 8.9,
+      "craft_score": 0.9898,
+      "clip_score_valid": 0.7118,
+      "clip_score_all": 0.7118,
+      "composite_score": 0.8528
+    },
+    "64_landscape": {
+      "count": 45.0,
+      "exec_ok_pct": 46.67,
+      "hit_limit_pct": 48.89,
+      "avg_ops": 26.6,
+      "avg_colors": 8.4,
+      "craft_score": 0.4623,
+      "clip_score_valid": 0.6696,
+      "clip_score_all": 0.3125,
+      "composite_score": 0.3883
+    },
+    "64_sprite": {
+      "count": 45.0,
+      "exec_ok_pct": 93.33,
+      "hit_limit_pct": 11.11,
+      "avg_ops": 29.6,
+      "avg_colors": 9.7,
+      "craft_score": 0.9278,
+      "clip_score_valid": 0.7798,
+      "clip_score_all": 0.7278,
+      "composite_score": 0.8289
+    }
+  }
+}

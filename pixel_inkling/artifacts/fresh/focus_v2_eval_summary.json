@@ -1,0 +1,80 @@
+{
+  "model": "thomasjvu/pixel-inkling-v2-mini",
+  "adapter": "",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "reasoning_effort": "low",
+  "overall": {
+    "count": 144.0,
+    "exec_ok_pct": 95.14,
+    "hit_limit_pct": 5.56,
+    "avg_ops": 55.9,
+    "avg_colors": 12.7,
+    "craft_score": 0.9245,
+    "clip_score_valid": 0.692,
+    "clip_score_all": 0.6584,
+    "composite_score": 0.7968
+  },
+  "by_resolution": {
+    "128x128": {
+      "count": 30.0,
+      "exec_ok_pct": 83.33,
+      "hit_limit_pct": 16.67,
+      "avg_ops": 50.2,
+      "avg_colors": 10.3,
+      "craft_score": 0.777,
+      "clip_score_valid": 0.6222,
+      "clip_score_all": 0.5185,
+      "composite_score": 0.659
+    },
+    "64x64": {
+      "count": 114.0,
+      "exec_ok_pct": 98.25,
+      "hit_limit_pct": 2.63,
+      "avg_ops": 57.4,
+      "avg_colors": 13.3,
+      "craft_score": 0.9633,
+      "clip_score_valid": 0.7076,
+      "clip_score_all": 0.6952,
+      "composite_score": 0.8331
+    }
+  },
+  "by_category": {
+    "128_scene": {
+      "count": 30.0,
+      "exec_ok_pct": 83.33,
+      "hit_limit_pct": 16.67,
+      "avg_ops": 50.2,
+      "avg_colors": 10.3,
+      "craft_score": 0.777,
+      "clip_score_valid": 0.6222,
+      "clip_score_all": 0.5185,
+      "composite_score": 0.659
+    },
+    "64_landscape": {
+      "count": 42.0,
+      "exec_ok_pct": 95.24,
+      "hit_limit_pct": 7.14,
+      "avg_ops": 83.5,
+      "avg_colors": 14.0,
+      "craft_score": 0.9101,
+      "clip_score_valid": 0.6777,
+      "clip_score_all": 0.6454,
+      "composite_score": 0.7862
+    },
+    "character": {
+      "count": 72.0,
+      "exec_ok_pct": 100.0,
+      "hit_limit_pct": 0.0,
+      "avg_ops": 42.2,
+      "avg_colors": 12.9,
+      "craft_score": 0.9943,
+      "clip_score_valid": 0.7243,
+      "clip_score_all": 0.7243,
+      "composite_score": 0.8604
+    }
+  }
+}

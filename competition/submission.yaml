@@ -27,9 +27,9 @@ partner_tracks:
   - "openrouter"
   - "lovable"
 
-title: "Pixel-Inkling v2: a pixel art studio from drawing code, post-trained with Halo SFT, vision SFT and offline GRPO"
+title: "Pixel-Inkling v4: characters and landscapes drawn as PixelCanvas code, post-trained with Halo SFT, vision SFT and offline GRPO"
 
-description: "Post-trained thinkingmachines/Inkling-2-Mini with Halo to write PixelCanvas programs that draw pixel art at 32, 64 and 128 px, with animation, editing, RPG character rigs and vision-based redraws. Halo SFT, then native SFT-VLM, then offline GRPO (DAPO, KL 0.04) rewarded by a code sandbox, pixel craft, CLIP and White Circle. On test prompts that do not overlap the training data, the 128 px composite goes from 0.3243 to 0.7298 and the share of programs that run from 38.33% to 91.67%."
+description: "Post-trained thinkingmachines/Inkling-2-Mini with Halo to write PixelCanvas programs that draw pixel art characters and landscapes, plus 4-frame animations. v4 continues from our v2 model with a draw, look and redraw teacher loop, then one round of offline GRPO rewarded by a code sandbox, pixel craft, CLIP, a vision judge and White Circle. On 48 test prompts that do not overlap the training data (3 seeds, n=144) the composite goes from 0.1596 to 0.7448 and the share of programs that run from 20.14% to 93.75%. Our earlier v2 model scores higher on that set (0.7968, original system prompt); v4 is submitted for its shading and atmosphere and for better animations."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -38,36 +38,36 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # ------------------------------------------------------------------------------------------------------------
 
 run:
-  command: "python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v2-mini --eval_data pixel_inkling/eval_banks/fresh_prompts_128.jsonl --seeds 42,43,44 --batch_size 20 --output_dir /tmp/pixel_inkling_eval"
+  command: "python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v4-mini --eval_data pixel_inkling/eval_banks/fresh_focus.jsonl --seeds 42 --prompt_version v2 --batch_size 20 --output_dir /tmp/pixel_inkling_eval"
   config: "pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml"
   gpus: 1
-  hardware: "B200"
-  minutes: 18
+  hardware: "H200"
+  minutes: 0
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
 # ------------------------------------------------------------------------------------------------------------
 
 result:
-  metric: "composite pixel-art reward at 128x128 (execution + craft + CLIP ViT-L/14-336)"
+  metric: "composite pixel-art reward on characters and landscapes (execution + craft + CLIP ViT-L/14-336)"
   unit: "score (0-1)"
-  baseline: 0.3243
-  value: 0.7298
+  baseline: 0.1596
+  value: 0.7448
   repeats: 3
   seed: 42
-  conditions: "thinkingmachines/Inkling-2-Mini on 1x B200 (Halo 1.3.0), 20 prompts with no overlap with the training data x 3 seeds (42,43,44; n=60), batch_size=20, max_new_tokens=2048, temperature=0.6, reasoning_effort=low"
+  conditions: "thinkingmachines/Inkling-2-Mini vs Pixel-Inkling v4 on 1x H200 (Halo 1.3.0 image), 48 prompts with no overlap with the training data (24 characters at 64 px, 14 landscapes at 64 px, 10 scenes at 128 px) x 3 seeds (42,43,44; n=144), batch_size=20, max_new_tokens=2048, temperature=0.6, reasoning_effort=low, system prompt v2 for both models. Marked * below: the base was scored with the original system prompt (v1)."
   points:
-    - {label: "128x128 composite (n=60)", baseline: 0.3243, value: 0.7298}
-    - {label: "128x128 exec_ok_pct (n=60)", baseline: 38.33, value: 91.67}
-    - {label: "128x128 hit_limit_pct, lower is better (n=60)", baseline: 71.67, value: 10.0}
-    - {label: "128x128 clip_score_all (n=60)", baseline: 0.2694, value: 0.5626}
-    - {label: "128x128 craft_score (n=60)", baseline: 0.3763, value: 0.8838}
-    - {label: "4-frame animations exec_ok_rate (n=20)", baseline: 0.35, value: 0.95}
-    - {label: "4-frame animations CLIP (n=20)", baseline: 0.2459, value: 0.6226}
-    - {label: "Universal LPC RPG rigs exec_ok_rate (n=20)", baseline: 0.25, value: 1.0}
-    - {label: "Universal LPC RPG rigs CLIP (n=20)", baseline: 0.1593, value: 0.5867}
-    - {label: "4-direction sheets drawn from scratch exec_ok_rate (n=20)", baseline: 0.0, value: 0.3}
-    - {label: "30-item general math/Python QA accuracy (non-regression)", baseline: 1.0, value: 0.9667}
+    - {label: "Characters + landscapes composite (n=144)", baseline: 0.1596, value: 0.7448}
+    - {label: "Characters + landscapes programs that run, % (n=144)", baseline: 20.14, value: 93.75}
+    - {label: "Characters composite (n=72)", baseline: 0.2475, value: 0.7911}
+    - {label: "64 px landscapes composite (n=42)", baseline: 0.0503, value: 0.7515}
+    - {label: "128 px scenes composite (n=30)", baseline: 0.1014, value: 0.6244}
+    - {label: "* 128 px bosses and scenes composite (n=60)", baseline: 0.3243, value: 0.7054}
+    - {label: "* 128 px programs that run, % (n=60)", baseline: 38.33, value: 91.67}
+    - {label: "* 32 and 64 px mixed set composite, 53 prompts (n=159)", baseline: 0.7191, value: 0.7664}
+    - {label: "4-frame animations exec_ok_rate (n=20)", baseline: 0.35, value: 1.0}
+    - {label: "4-frame animations CLIP (n=20)", baseline: 0.2459, value: 0.6617}
+    - {label: "30-item general math/Python QA accuracy (non-regression)", baseline: 1.0, value: 1.0}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -83,11 +83,11 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "thomasjvu/pixel-inkling-v2-mini"
-  recipe: "pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml"
-  command: "python scripts/training/sft.py pixel_inkling/configs/inkling2_mini_canvas_sft.yaml --report_to=none && python scripts/training/sft.py pixel_inkling/configs/inkling2_mini_vlm_refine_sft.yaml --report_to=none && python scripts/training/grpo/offline.py pixel_inkling/configs/inkling2_mini_canvas_offline_grpo.yaml --report_to=none"
+  checkpoint: "thomasjvu/pixel-inkling-v4-mini"
+  recipe: "pixel_inkling/hf_h200_v4.py"
+  command: "python -m pixel_inkling.hf_h200_v4"
   dataset: "thomasjvu/pixel-inkling-canvas-v1"
-  dataset_code: "pixel_inkling/canvas_synthesizer.py"
+  dataset_code: "pixel_inkling/visual_teacher_v4.py"
   generated_with:
     - "OpenRouter: google/gemini-3.8-flash"
     - "OpenRouter: google/gemini-3.7-flash"
@@ -95,15 +95,15 @@ finetune:
     - "OpenRouter: openai/gpt-5.6-luna-pro"
     - "OpenAI: gpt-5.4-mini"
     - "OpenAI: gpt-6-luna"
-  eval_command: "python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v2-mini --eval_data pixel_inkling/eval_banks/fresh_prompts_128.jsonl --seeds 42,43,44 --batch_size 20 --output_dir /tmp/pixel_inkling_eval"
-  eval_data: "pixel_inkling/eval_banks/fresh_prompts_128.jsonl"
+  eval_command: "python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v4-mini --eval_data pixel_inkling/eval_banks/fresh_focus.jsonl --seeds 42,43,44 --prompt_version v2 --batch_size 20 --output_dir /tmp/pixel_inkling_eval"
+  eval_data: "pixel_inkling/eval_banks/fresh_focus.jsonl"
   post: ""
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)
 # ------------------------------------------------------------------------------------------------------------
 partner:
-  used: "Modal: B200 SFT, vision SFT and offline GRPO training, parallel rollout generation, evaluation, volume storage and a FastAPI studio backend (code in pixel_inkling/modal_serve.py, no longer hosted). White Circle: code_safety, pixel_craft and studio_modes policies scored all 576 offline GRPO rollouts as 25% of the reward. OpenRouter: synthetic 32 and 64 px PixelCanvas programs for training. Lovable: the public studio and results page."
+  used: "White Circle: code_safety, pixel_craft and studio_modes policies scored all 384 v4 offline GRPO rollouts (and 576 for v2) as 25% of the reward. Modal: B200 training of the v2 model that v4 continues from, plus a studio backend that is no longer hosted (pixel_inkling/modal_serve.py). OpenRouter: synthetic 32 and 64 px PixelCanvas programs in the v2 training data. Lovable: the public studio and results page."
   url: "https://pixel-inkling-playground.lovable.app"
   video: ""
 
@@ -119,20 +119,32 @@ builds_on:
   - "Universal LPC Spritesheet Character Generator (https://github.com/sanderfrenken/Universal-LPC-Spritesheet-Character-Generator, CC-BY-SA 3.0 / GPL 3.0; 48 credited pixel artists in pixel_inkling/LPC_ATTRIBUTION.md)"
 writeup: "https://pixel-inkling-playground.lovable.app"
 artifacts:
+  - "pixel_inkling/artifacts/fresh/focus_base_eval_summary.json"
+  - "pixel_inkling/artifacts/fresh/focus_base_eval_records.jsonl"
+  - "pixel_inkling/artifacts/fresh/focus_v2_eval_summary.json"
+  - "pixel_inkling/artifacts/fresh/focus_v2_eval_records.jsonl"
+  - "pixel_inkling/artifacts/fresh/focus_v4_eval_summary.json"
+  - "pixel_inkling/artifacts/fresh/focus_v4_eval_records.jsonl"
+  - "pixel_inkling/artifacts/fresh/v4_128_eval_summary.json"
+  - "pixel_inkling/artifacts/fresh/v4_128_eval_records.jsonl"
   - "pixel_inkling/artifacts/fresh/base_128_eval_summary.json"
   - "pixel_inkling/artifacts/fresh/base_128_eval_records.jsonl"
+  - "pixel_inkling/artifacts/fresh/v4_55_eval_summary.json"
+  - "pixel_inkling/artifacts/fresh/v4_55_eval_records.jsonl"
+  - "pixel_inkling/artifacts/fresh/base_55_eval_summary.json"
+  - "pixel_inkling/artifacts/fresh/base_55_eval_records.jsonl"
+  - "pixel_inkling/artifacts/fresh/v4_studio_summary.json"
+  - "pixel_inkling/artifacts/fresh/v4_general_qa.json"
+  - "pixel_inkling/artifacts/fresh/base_studio_summary.json"
   - "pixel_inkling/artifacts/fresh/v2_128_eval_summary.json"
   - "pixel_inkling/artifacts/fresh/v2_128_eval_records.jsonl"
-  - "pixel_inkling/artifacts/fresh/v2_eval_summary.json"
-  - "pixel_inkling/artifacts/fresh/v2_eval_records.jsonl"
-  - "pixel_inkling/artifacts/fresh/base_studio_summary.json"
-  - "pixel_inkling/artifacts/fresh/v2_studio_summary.json"
+  - "pixel_inkling/artifacts/offline_grpo_v4_stats.json"
   - "pixel_inkling/artifacts/offline_grpo_stats.json"
 agents:
   - {name: "Antigravity (Phantasy)", model: "gemini-4-neon"}
   - {name: "Quadrillion.ai", model: "quadrillion-audit"}
   - {name: "Claude Code", model: "claude-sonnet-5-5"}
-notes: "On the 55-prompt 32/64 px set the trained model scores 0.8129 (n=165); the base model has not been scored on it yet. A later v3 run stopped before finishing: its text SFT stage scored 0.6889 on the 128 px set, below v2 at 0.7298, so v2 is submitted. Numbers from an earlier eval bank are not reported because its prompts near-duplicated training prompts."
-limitations: "General math/Python QA slips from 30/30 to 29/30. 128 px scenes run 83.33% of the time. 4-direction sheets drawn from scratch run 30% of the time. RPG rigs need the Universal LPC spritesheet library at runtime. White Circle pass rates were not measured on the new test sets. There is no hosted live demo (GPU credits ran out): the public app shows saved outputs from the test runs."
+notes: "Our v2 model (thomasjvu/pixel-inkling-v2-mini, also public) scores higher than v4 on the 48-prompt set: composite 0.7968 against 0.7448, characters 0.8604 against 0.7911, scored with the original system prompt (see focus_v2_eval_summary.json). v4 does better on animations (100% against 95% run) and keeps general QA at 30/30. The base was scored with the original system prompt on the points marked *; on the 48-prompt set base and v4 both used system prompt v2. The 32 and 64 px mixed set leaves out two prompts (fresh_0010, fresh_0049) that share a subject with v4's training data. pixel_inkling/check_eval_overlap.py finds 0 failing items for the 48-prompt set against all 18 training files. Training on programs traced from image-model art was tried and dropped: the model could not place thousands of coordinates (6 of 18 programs ran). RPG rigs and 4-direction sheets were not measured on v4, so no claim is made for them. Numbers from an earlier eval bank are not reported because its prompts near-duplicated training prompts."
+limitations: "v2 scores higher than v4 on characters and landscapes. 128 px scenes run 80% of the time on v4 (n=30). The 3-seed headline takes 45 to 50 minutes on 1x H200, longer than the 30-minute rerun budget, so run.command uses seed 42 only. v4 was trained from adapters merged into v2 (the published model is the merge). White Circle pass rates were not measured on the test sets. There is no hosted live demo (GPU credits ran out): the public app shows saved outputs from the test runs."
 extra:
   model: "thinkingmachines/Inkling-2-Mini"

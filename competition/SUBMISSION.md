@@ -12,34 +12,33 @@
 
 ## What changed and why
 
-We post-trained `thinkingmachines/Inkling-2-Mini` with White Circle Halo into **Pixel-Inkling v2**. Instead of emitting pixels, the model writes a program in `PixelCanvas`, a small sandboxed Python drawing language (`pixel_inkling/canvas.py`), so one model covers 32, 64 and 128 px sprites and scenes, 4-frame animations, edits by instruction, Universal LPC RPG character rigs and redraws after looking at its own render. An early attempt to train on run-length encoded pixel rows broke down at larger sizes, which is why we switched to code.
+We post-trained `thinkingmachines/Inkling-2-Mini` with White Circle Halo into **Pixel-Inkling v4**, a model that draws pixel art by writing a program in `PixelCanvas`, a small sandboxed Python drawing language (`pixel_inkling/canvas.py`). An early attempt to train on run-length encoded pixel rows broke down at larger sizes, which is why we switched to code. The submission focuses on characters and landscapes.
 
-Training in Halo: LoRA SFT, further SFT passes for polish, RPG rigs and 128 px, native SFT-VLM (`packing: false`), then offline GRPO (DAPO, `kl_beta=0.04`, `best_completion_emphasis=1.5`). The GRPO reward is 25% White Circle policy scores and 75% code sandbox, pixel craft and CLIP ViT-L/14-336 (576 rollouts, 576 scored, 94 of 96 groups kept).
+v4 continues from our v2 model. Halo SFT on 386 rows, 266 of them new programs from a draw, render, critique and redraw loop, then native SFT-VLM on 22 render-and-redraw examples, then one round of offline GRPO (64 prompts x 6 rollouts, DAPO, `kl_beta=0.04`). The reward blends a vision judge, White Circle policy scores, and the code-sandbox, pixel-craft and CLIP ViT-L/14-336 score. Everything ran on 1x H200 through Hugging Face Jobs (`pixel_inkling/hf_h200_v4.py`).
 
 ## Result
 
-Measured on `1x B200` in the Halo `1.3.0` image. The test prompts do not overlap the training data: `pixel_inkling/check_eval_overlap.py` finds no duplicate, near-duplicate or shared subject. 128 px: 20 prompts x 3 seeds (`42, 43, 44`, `n=60`, `batch_size=20`, `max_new_tokens=2048`, `temperature=0.6`, `reasoning_effort=low`).
+1x H200, Halo `1.3.0` image. The 48 test prompts (24 characters, 14 landscapes at 64 px, 10 scenes at 128 px) do not overlap the training data: `pixel_inkling/check_eval_overlap.py` finds 0 failing items against all 18 training files. 3 seeds (`42, 43, 44`, `n=144`), `batch_size=20`, `max_new_tokens=2048`, `temperature=0.6`, `reasoning_effort=low`, system prompt v2 for base and v4.
 
-| Measure | Base | Trained |
+| Measure | Base | v4 |
 | --- | ---: | ---: |
-| **128 px composite (headline)** | **0.3243** | **0.7298** |
-| 128 px program runs | 38.33% | 91.67% |
-| 128 px cut off by length limit | 71.67% | 10.00% |
-| 128 px CLIP | 0.2694 | 0.5626 |
-| Animation program runs (`n=20`) | 35% | 95% |
-| RPG rig program runs (`n=20`) | 25% | 100% |
-| 4-direction sheet from scratch runs (`n=20`) | 0% | 30% |
-| General math/Python QA (`n=30`) | 100% | 96.67% |
+| **Characters + landscapes composite (headline)** | **0.1596** | **0.7448** |
+| Programs that run | 20.14% | 93.75% |
+| Characters composite (`n=72`) | 0.2475 | 0.7911 |
+| 64 px landscapes composite (`n=42`) | 0.0503 | 0.7515 |
+| 128 px scenes composite (`n=30`) | 0.1014 | 0.6244 |
+| Animations that run (`n=20`) | 35% | 100% |
+| General math/Python QA (`n=30`) | 100% | 100% |
 
-On the 55-prompt 32 and 64 px set (`n=165`) the trained model scores `0.8129` composite with `98.18%` of programs running. The base model has not been scored on that set yet.
+Our earlier v2 model scores higher on this set (0.7968, scored with the original system prompt), so v4 is not the strongest scorer we have. We submit v4 for its shading and atmosphere and for its animations. The manifest lists the other measured points, and a few of them (marked `*`) score the base with the original system prompt.
 
 ## How to reproduce
 
 ```bash
-python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v2-mini --eval_data pixel_inkling/eval_banks/fresh_prompts_128.jsonl --seeds 42,43,44 --batch_size 20 --output_dir /tmp/pixel_inkling_eval
+python -m pixel_inkling.eval_canvas --model thomasjvu/pixel-inkling-v4-mini --eval_data pixel_inkling/eval_banks/fresh_focus.jsonl --seeds 42 --prompt_version v2 --batch_size 20 --output_dir /tmp/pixel_inkling_eval
 ```
 
-Needs 1 B200 and takes about 18 minutes including model load. Run it with `--model thinkingmachines/Inkling-2-Mini` for the base side.
+One seed on 1 H200. The 3-seed headline takes 45 to 50 minutes, so the rerun command uses one. Run it with `--model thinkingmachines/Inkling-2-Mini` for the base side.
 
 ## What it builds on
 
@@ -49,7 +48,7 @@ Needs 1 B200 and takes about 18 minutes including model load. Run it with `--mod
 
 ## Limits
 
-General math/Python QA slips from 30/30 to 29/30. 128 px scenes run 83.33% of the time, and 4-direction sheets drawn from scratch only 30%. RPG rigs need the Universal LPC spritesheet assets at runtime. White Circle pass rates were not measured on the new test sets. An earlier eval bank near-duplicated training prompts, so nothing measured on it is reported here. There is no hosted live demo, because GPU credits ran out; the public app shows saved outputs from the test runs.
+v2 scores higher than v4 on characters and landscapes. 128 px scenes run 80% of the time on v4. RPG rigs and 4-direction sheets were not measured on v4. White Circle pass rates were not measured on the test sets. There is no hosted live demo, because GPU credits ran out; the public app shows saved outputs from the test runs.
 
 ## Acknowledgment
 
